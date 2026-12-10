@@ -26,7 +26,7 @@ A6400_SHIM_RANGE = (0x05662000, 0x05663000)
 A6400A_SHIM_RANGE = (0x05D76000, 0x05D77000)
 SUPPORTED_MLV2_TARGETS: tuple[str, ...] = ("ilce_6400", "ilce_6400a", "ilce_6100", "ilce_7c", "ilce_7c_203", "ilce_7m3")
 
-MLV2_RELEASE_REPO = "ivica00/bionz-x-research"
+MLV2_RELEASE_REPO = "AlphaPrism-dev/prism-research"
 MLV2_RELEASE_TAG = "mlv2-layout-build-5"
 MLV2_RELEASE_BASE_URL = f"https://github.com/{MLV2_RELEASE_REPO}/releases/download/{MLV2_RELEASE_TAG}"
 MLV2_RELEASE_ASSETS: dict[str, dict[str, object]] = {
