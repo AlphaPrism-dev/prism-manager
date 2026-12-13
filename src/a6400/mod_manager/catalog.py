@@ -1245,6 +1245,7 @@ BUILTIN_RUNTIME_MODS_ZVE10: tuple[BuiltinModSpec, ...] = (
         status="usable",
         target_note="ZV-E10 (FW 2.02 / 2.03) · Unicorn Verified",
         candidate_paths=(
+            "bundled_mods/zv_e10_202/Cine422.mod",
             "bundled_mods/zv_e10/Cine422.mod",
             "mods/zv_e10_202/Cine422.mod",
             "mods/zve10/Cine422.mod",
@@ -1261,6 +1262,7 @@ BUILTIN_RUNTIME_MODS_ZVE10: tuple[BuiltinModSpec, ...] = (
         status="verified",
         target_note="ZV-E10 (FW 2.02 / 2.03) · Camera Verified",
         candidate_paths=(
+            "bundled_mods/zv_e10_202/BitrateBoost.mod",
             "bundled_mods/zv_e10/BitrateBoost.mod",
             "mods/zv_e10_202/BitrateBoost.mod",
         ),
@@ -1274,6 +1276,7 @@ BUILTIN_RUNTIME_MODS_ZVE10: tuple[BuiltinModSpec, ...] = (
         status="usable",
         target_note="ZV-E10 (FW 2.02 / 2.03) · Unicorn Verified",
         candidate_paths=(
+            "bundled_mods/zv_e10_202/Arrivederci.mod",
             "bundled_mods/zv_e10/Arrivederci.mod",
             "mods/zv_e10_202/Arrivederci.mod",
         ),
@@ -1289,6 +1292,7 @@ BUILTIN_RUNTIME_MODS_ZVE10: tuple[BuiltinModSpec, ...] = (
         status="usable",
         target_note="ZV-E10 (FW 2.02 / 2.03) · Unicorn Verified",
         candidate_paths=(
+            "bundled_mods/zv_e10_202/MovieNR.mod",
             "bundled_mods/zv_e10/MovieNR.mod",
             "mods/zv_e10_202/MovieNR.mod",
         ),
@@ -1302,6 +1306,7 @@ BUILTIN_RUNTIME_MODS_ZVE10: tuple[BuiltinModSpec, ...] = (
         status="usable",
         target_note="ZV-E10 (FW 2.02 / 2.03) · Unicorn Verified",
         candidate_paths=(
+            "bundled_mods/zv_e10_202/DcvSoft.mod",
             "bundled_mods/zv_e10/DcvSoft.mod",
             "mods/zv_e10_202/DcvSoft.mod",
         ),
@@ -1315,6 +1320,7 @@ BUILTIN_RUNTIME_MODS_ZVE10: tuple[BuiltinModSpec, ...] = (
         status="usable",
         target_note="ZV-E10 (FW 2.02 / 2.03) · Unicorn Verified",
         candidate_paths=(
+            "bundled_mods/zv_e10_202/SLog3Ext.mod",
             "bundled_mods/zv_e10/SLog3Ext.mod",
             "mods/zv_e10_202/SLog3Ext.mod",
         ),
@@ -1328,6 +1334,7 @@ BUILTIN_RUNTIME_MODS_ZVE10: tuple[BuiltinModSpec, ...] = (
         status="usable",
         target_note="ZV-E10 (FW 2.02 / 2.03) · Unicorn Verified",
         candidate_paths=(
+            "bundled_mods/zv_e10_202/PhotonBin6MP.mod",
             "bundled_mods/zv_e10/PhotonBin6MP.mod",
             "mods/zv_e10_202/PhotonBin6MP.mod",
         ),

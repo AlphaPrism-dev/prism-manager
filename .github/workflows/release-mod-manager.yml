@@ -17,6 +17,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
 
+      - name: Checkout official mods (AlphaPrism-dev/prism-mods)
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: AlphaPrism-dev/prism-mods
+          path: _prism_mods
+
+      - name: Stage official mods for bundling
+        shell: pwsh
+        run: |
+          if (Test-Path _prism_mods\mods) {
+            Copy-Item -Path _prism_mods\mods -Destination mods -Recurse -Force
+          }
+
       - name: Set up Python
         uses: actions/setup-python@v7.1.0
         with:
