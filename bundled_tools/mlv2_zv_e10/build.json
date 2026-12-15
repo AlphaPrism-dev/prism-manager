@@ -1,0 +1,50 @@
+{
+  "target": "zv_e10",
+  "shim": {
+    "addr": "0x5662800",
+    "bytes": 1008,
+    "cap": 2048,
+    "fnv1a_32": "0xd40f31a3",
+    "sha256": "c43fb2fdf16530f660d5815b9b7d085520f059e6e9f0275c78391fc2e73c4400",
+    "entries": {
+      "ml_hook_set_root": "0x5662b01",
+      "ml_hook_refresh": "0x5662b51",
+      "ml_hook_open_item": "0x5662b61"
+    },
+    "relocs": {
+      "testcmd": [
+        "0x8",
+        "0xb0",
+        "0xbc",
+        "0xc0",
+        "0x144",
+        "0x278",
+        "0x288",
+        "0x290",
+        "0x294",
+        "0x2d4"
+      ],
+      "view": [
+        "0x4",
+        "0x2d8",
+        "0x330",
+        "0x334",
+        "0x34c",
+        "0x380"
+      ]
+    }
+  },
+  "core": {
+    "bytes": 11660,
+    "file_bytes": 11680,
+    "fnv1a_32": "0xb193c30",
+    "sha256": "151a63fc3fbc086b6dfa8891e6e4e0711e05cb296a1209d48f2412ee5c1eebde"
+  },
+  "request": {
+    "bytes": 1124,
+    "sha256": "9b327beb8bbfcb8b6e496838c57d9eab4ca6827d88abfb30e004086eea7e9313",
+    "v1_builds": [
+      "none"
+    ]
+  }
+}

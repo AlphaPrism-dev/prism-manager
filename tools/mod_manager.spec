@@ -55,7 +55,7 @@ for optional_mod in (
     if optional_mod.is_file():
         datas.append((str(optional_mod), "bundled_mods"))
 
-for _target_sub in ("ilce_6400_8257", "ilce_6400a", "ilce_6100", "ilce_7c_203", "ilce_7m3"):
+for _target_sub in ("ilce_6400_8257", "ilce_6400a", "ilce_6100", "ilce_7c_203", "ilce_7m3", "zv_e10_202"):
     _target_mods_dir = ROOT / "mods" / _target_sub
     if _target_mods_dir.is_dir():
         for mod_file in sorted(_target_mods_dir.glob("*.mod")):
@@ -146,19 +146,23 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from src.a6400.mod_manager.tools_bundle import validate_mlv2_build as _validate_mlv2_build
 
-for _env_key in ("BIONZX_MLV2_DIR", "BIONZX_MLV2_DIR_A6400A", "BIONZX_MLV2_DIR_A6100"):
-    _raw_mlv2 = os.environ.get(_env_key)
-    if not _raw_mlv2:
-        continue
-    _mlv2_dir = Path(_raw_mlv2).resolve()
+_mlv2_candidates = [
+    Path(os.environ[k]).resolve()
+    for k in ("BIONZX_MLV2_DIR", "BIONZX_MLV2_DIR_A6400A", "BIONZX_MLV2_DIR_A6100", "BIONZX_MLV2_DIR_ZVE10")
+    if os.environ.get(k)
+]
+_bundled_zve10_mlv2 = ROOT / "bundled_tools" / "mlv2_zv_e10"
+if _bundled_zve10_mlv2.is_dir() and _bundled_zve10_mlv2.resolve() not in _mlv2_candidates:
+    _mlv2_candidates.append(_bundled_zve10_mlv2.resolve())
+for _mlv2_dir in _mlv2_candidates:
     if not _mlv2_dir.is_dir():
         continue
     _tid = _validate_mlv2_build(_mlv2_dir).get("target_id")
-    _dest_sub = (
-        "bundled_tools/mlv2_ilce_6400a"
-        if _tid == "ilce_6400a"
-        else ("bundled_tools/mlv2_ilce_6100" if _tid == "ilce_6100" else "bundled_tools/mlv2")
-    )
+    _dest_sub = {
+        "ilce_6400a": "bundled_tools/mlv2_ilce_6400a",
+        "ilce_6100": "bundled_tools/mlv2_ilce_6100",
+        "zv_e10": "bundled_tools/mlv2_zv_e10",
+    }.get(_tid, "bundled_tools/mlv2")
     for fname in ("core.bin", "mlv2.req", "mlv2_guard_arm", "build.json", "shim.bin"):
         candidate = _mlv2_dir / fname
         if candidate.is_file():
@@ -185,6 +189,12 @@ if INCLUDE_DBG:
             # The standalone build must never need a runtime download (build script verified hashes).
             raise SystemExit(f"USB debugger payload missing: {candidate}")
         datas.append((str(candidate), str(Path(rel).parent).replace("\\", "/")))
+    for fname in ("zve10_usb_debugd.elf", "usb_debug_launcher.so"):
+        for src_dir in (ROOT / "artifacts" / "native" / "zve10-usb-debugger", ROOT / "bundled_tools" / "zve10-usb-debugger"):
+            cand = src_dir / fname
+            if cand.is_file():
+                datas.append((str(cand), "artifacts/native/zve10-usb-debugger"))
+                break
 
 if WEBVIEW2_DIR:
     # Microsoft WebView2 Fixed Version runtime, copied as plain files (never analyzed or

@@ -104,6 +104,15 @@ TARGET_MLV2_LAYOUTS: dict[str, dict[str, Any]] = {
             "open_item": (0x15B68FD0, 12),
         },
     },
+    "zv_e10": {
+        "ref_view_base": REF_VIEW_BASE,
+        "ref_testcmd_base": REF_TESTCMD_BASE,
+        "hooks": {
+            "set_root": (0x15E47EE8, 16),
+            "refresh": (0x15E48320, 16),
+            "open_item": (0x15E4892C, 12),
+        },
+    },
     "ilce_7rm4a": {
         "ref_view_base": REF_VIEW_BASE,
         "ref_testcmd_base": REF_TESTCMD_BASE,
@@ -899,7 +908,8 @@ class CameraService:
         dbg_error: str | None = None
         try:
             with self.transport.debugger_session() as dbg:
-                dbg_details = self._inspect_debugger_state(dbg, target_id=inspect_target_id)
+                hook_inspect_target = inspect_target_id if inspect_target_id == target_id else "unknown"
+                dbg_details = self._inspect_debugger_state(dbg, target_id=hook_inspect_target)
         except Exception as exc:
             dbg_error = f"{type(exc).__name__}: {exc}"
 
@@ -910,6 +920,7 @@ class CameraService:
                 "ilce_7c": "ILCE-7C",
                 "ilce_7c_203": "ILCE-7C",
                 "ilce_7m3": "ILCE-7M3",
+                "zv_e10": "ZV-E10",
             }.get(target_id, "ILCE-6400")
             model_name = msc_model or default_model
             model_code = (msc_identity or {}).get("model_code") or ""

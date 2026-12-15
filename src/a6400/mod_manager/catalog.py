@@ -381,7 +381,7 @@ BUILTIN_RUNTIME_MODS: tuple[BuiltinModSpec, ...] = (
     ),
 )
 
-SUPPORTED_CATALOG_TARGETS: tuple[str, ...] = ("ilce_6400", "ilce_6400a", "ilce_6100", "ilce_7c", "ilce_7c_203", "ilce_7m3")
+SUPPORTED_CATALOG_TARGETS: tuple[str, ...] = ("ilce_6400", "ilce_6400a", "ilce_6100", "ilce_7c", "ilce_7c_203", "ilce_7m3", "zv_e10")
 
 BUILTIN_RUNTIME_MODS_ILCE6400A: tuple[BuiltinModSpec, ...] = (
     BuiltinModSpec(
@@ -1423,6 +1423,135 @@ BUILTIN_RUNTIME_MODS_ILCE7M3: tuple[BuiltinModSpec, ...] = (
     ),
 )
 
+BUILTIN_RUNTIME_MODS_ZVE10: tuple[BuiltinModSpec, ...] = (
+    BuiltinModSpec(
+        id="cine422",
+        title="Cine422 (10-bit 4:2:2 / 4:2:0, Bitrate, GOP, DCV & Movie NR)",
+        filename="Cine422.mod",
+        summary=(
+            "All-in-one RAM-only cinema video mod for ZV-E10 FW 2.02 / 2.03: 4K 10-bit 4:2:0 (up to 240 Mbps), "
+            "4K 10-bit 4:2:2 All-Intra, 4K 8-bit 4:2:2, 6K-oversampled 1080p 10-bit 4:2:2, Short GOP, "
+            "DCV Soft 50% debayering, and Movie NR Off."
+        ),
+        details=(
+            "Target-locked to ZV-E10 FW 2.02 / 2.03 av-cam.bin (ORIL_DATA_VA 0x64560700). Exposes MENU -> Mods -> Cine422 > "
+            "SMNU submenu with Video Mode, 4K Bitrate (100/150/200/240 Mbps), GOP (Short no-B / Short / Stock), "
+            "DCV Soft 50% debayering, and Movie NR Off (with CamShadow Backup-redirect guard). "
+            "Preflights every site before writing and restores 100% stock bytes on OFF."
+        ),
+        status="usable",
+        target_note="ZV-E10 (FW 2.02 / 2.03) · Unicorn Verified",
+        candidate_paths=(
+            "bundled_mods/zv_e10_202/Cine422.mod",
+            "bundled_mods/zv_e10/Cine422.mod",
+            "mods/zv_e10_202/Cine422.mod",
+            "mods/zve10/Cine422.mod",
+        ),
+        artifact_globs=("artifacts/tests/cine422-zve10*/Cine422.mod",),
+        default_enabled=True,
+    ),
+    BuiltinModSpec(
+        id="bitrate_boost",
+        title="Bitrate Boost + Short GOP",
+        filename="BitrateBoost.mod",
+        summary="Raises 4K XAVC S 100M recording up to 240 Mbps with Short / Short no-B (IPPP) GOP options.",
+        details="Camera-verified on live ZV-E10 (230.30 Mbps 4K H.264, Short no-B M=1 N=6). RAM-only; OFF restores stock.",
+        status="verified",
+        target_note="ZV-E10 (FW 2.02 / 2.03) · Camera Verified",
+        candidate_paths=(
+            "bundled_mods/zv_e10_202/BitrateBoost.mod",
+            "bundled_mods/zv_e10/BitrateBoost.mod",
+            "mods/zv_e10_202/BitrateBoost.mod",
+        ),
+    ),
+    BuiltinModSpec(
+        id="arrivederci",
+        title="Arrivederci (ARRI Classic Look)",
+        filename="Arrivederci.mod",
+        summary="ARRI LogC3 Classic tone & color look for S-Log3 / S-Gamut3.Cine on ZV-E10.",
+        details="RAM-only SMOD v2 package verified offline in Unicorn against retail ZV-E10 av-cam.bin. Toggle OFF before power-off.",
+        status="usable",
+        target_note="ZV-E10 (FW 2.02 / 2.03) · Unicorn Verified",
+        candidate_paths=(
+            "bundled_mods/zv_e10_202/Arrivederci.mod",
+            "bundled_mods/zv_e10/Arrivederci.mod",
+            "mods/zv_e10_202/Arrivederci.mod",
+        ),
+        requires_ack=True,
+        warning="Turn Arrivederci OFF before power-off if CC/3DLUT Backup sync occurs.",
+    ),
+    BuiltinModSpec(
+        id="movie_nr",
+        title="Movie NR Off",
+        filename="MovieNR.mod",
+        summary="Disables CAMNRMOV video noise reduction in RAM with the CamShadow Backup-redirect guard.",
+        details="Verified offline in Unicorn against retail ZV-E10 av-cam.bin and Backup.bin (36/36 pass). Writes nothing to flash.",
+        status="usable",
+        target_note="ZV-E10 (FW 2.02 / 2.03) · Unicorn Verified",
+        candidate_paths=(
+            "bundled_mods/zv_e10_202/MovieNR.mod",
+            "bundled_mods/zv_e10/MovieNR.mod",
+            "mods/zv_e10_202/MovieNR.mod",
+        ),
+    ),
+    BuiltinModSpec(
+        id="dcv_soft",
+        title="DCV Soft 50% Debayer",
+        filename="DcvSoft.mod",
+        summary="Halves movie deconvolution sharpening kernels via tmpfs bind-mounts.",
+        details="Verified offline in Unicorn against ZV-E10 /usr/sabin/dcv_psf_table_movie*.bin (21/21 pass). Restores stock on OFF.",
+        status="usable",
+        target_note="ZV-E10 (FW 2.02 / 2.03) · Unicorn Verified",
+        candidate_paths=(
+            "bundled_mods/zv_e10_202/DcvSoft.mod",
+            "bundled_mods/zv_e10/DcvSoft.mod",
+            "mods/zv_e10_202/DcvSoft.mod",
+        ),
+    ),
+    BuiltinModSpec(
+        id="slog3_ext",
+        title="S-Log3 Ext",
+        filename="SLog3Ext.mod",
+        summary="Extends S-Log3 gamma table parameters in RAM on ZV-E10.",
+        details="Verified offline in Unicorn against retail ZV-E10 av-cam.bin (11/11 pass).",
+        status="usable",
+        target_note="ZV-E10 (FW 2.02 / 2.03) · Unicorn Verified",
+        candidate_paths=(
+            "bundled_mods/zv_e10_202/SLog3Ext.mod",
+            "bundled_mods/zv_e10/SLog3Ext.mod",
+            "mods/zv_e10_202/SLog3Ext.mod",
+        ),
+    ),
+    BuiltinModSpec(
+        id="photon_bin_6mp",
+        title="PhotonBin 6MP (16-bit ARW)",
+        filename="PhotonBin6MP.mod",
+        summary="2x2 hardware-binned 6 MP 16-bit uncompressed ARW stills with Force HCG option.",
+        details="Verified offline in Unicorn against retail ZV-E10 av-cam.bin.",
+        status="usable",
+        target_note="ZV-E10 (FW 2.02 / 2.03) · Unicorn Verified",
+        candidate_paths=(
+            "bundled_mods/zv_e10_202/PhotonBin6MP.mod",
+            "bundled_mods/zv_e10/PhotonBin6MP.mod",
+            "mods/zv_e10_202/PhotonBin6MP.mod",
+        ),
+    ),
+    BuiltinModSpec(
+        id="wifisync",
+        title="WiFiSync (5 GHz Photo Transfer)",
+        filename="WiFiSync.mod",
+        summary=_WIFISYNC_SUMMARY,
+        details=_WIFISYNC_DETAILS,
+        status="usable",
+        target_note="ZV-E10 (FW 2.02 / 2.03) · Profile verified offline",
+        candidate_paths=_WIFISYNC_PATHS,
+        artifact_globs=_WIFISYNC_BUILD_GLOBS,
+        requires_ack=True,
+        warning=_WIFISYNC_WARNING,
+        default_enabled=False,
+    ),
+)
+
 BUILTIN_MOD_FILENAMES: frozenset[str] = frozenset(
     spec.filename.lower()
     for spec in (
@@ -1432,6 +1561,7 @@ BUILTIN_MOD_FILENAMES: frozenset[str] = frozenset(
         *BUILTIN_RUNTIME_MODS_ILCE7C,
         *BUILTIN_RUNTIME_MODS_ILCE7C_203,
         *BUILTIN_RUNTIME_MODS_ILCE7M3,
+        *BUILTIN_RUNTIME_MODS_ZVE10,
     )
 )
 
@@ -1484,6 +1614,8 @@ def _specs_for_target(target_id: str) -> tuple[BuiltinModSpec, ...]:
         return BUILTIN_RUNTIME_MODS_ILCE7C_203
     if target_id == "ilce_7m3":
         return BUILTIN_RUNTIME_MODS_ILCE7M3
+    if target_id == "zv_e10":
+        return BUILTIN_RUNTIME_MODS_ZVE10
     return BUILTIN_RUNTIME_MODS
 
 
@@ -1762,6 +1894,7 @@ def build_catalog(
         "ilce_7c": "ILCE-7C",
         "ilce_7c_203": "ILCE-7C",
         "ilce_7m3": "ILCE-7M3",
+        "zv_e10": "ZV-E10",
     }.get(target_id, "ILCE-6400")
     firmware_version = {
         "ilce_6400a": "1.01",
@@ -1769,6 +1902,7 @@ def build_catalog(
         "ilce_7c": "2.00",
         "ilce_7c_203": "2.03",
         "ilce_7m3": "4.04",
+        "zv_e10": "2.03",
     }.get(target_id, "2.00")
     return {
         "target_id": target_id,
