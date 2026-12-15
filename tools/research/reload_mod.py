@@ -108,6 +108,7 @@ def main():
     ap.add_argument("--mod", required=True, type=Path)
     ap.add_argument("--core", type=Path, help="reload-capable core.bin to stage first (optional)")
     ap.add_argument("--pid", type=int, default=None, help="explicit im.elf PID (default: auto-detect via /proc/*/comm)")
+    ap.add_argument("--target", default=None, help="optional target id for dependency resolution")
     ap.add_argument("--timeout", type=float, default=120.0)
     a = ap.parse_args()
     data = a.mod.read_bytes()
@@ -119,6 +120,7 @@ def main():
     if core is not None and CORE_MARKER not in core:
         raise SystemExit("--core does not contain the reload request path; it is not reload-capable")
 
+    from src.a6400.mod_manager.catalog import resolve_required_mod_paths
     from tools.camera_debugger import OP_EXEC, connect
 
     sha = lambda b: hashlib.sha256(b).hexdigest()  # noqa: E731
@@ -148,6 +150,17 @@ def main():
             if core is not None:
                 R["steps"].append({"push": "core", **d.push("/tmp_bt/mlv2/core.bin.tmp", core)})
                 ex(d, "mv -f /tmp_bt/mlv2/core.bin.tmp /tmp_bt/mlv2/core.bin")
+            _all_paths, auto_deps = resolve_required_mod_paths([a.mod], target_id=a.target, deps_first=True)
+            if auto_deps:
+                R["auto_included_mods"] = [
+                    {"required_by": req_by, "filename": p.name, "path": str(p)} for req_by, p in auto_deps
+                ]
+                for _req_by, dep_path in auto_deps:
+                    dep_bytes = dep_path.read_bytes()
+                    dep_part = f"/tmp_bt/mods/.{dep_path.name}.part"
+                    dep_dst = f"/tmp_bt/mods/{dep_path.name}"
+                    R["steps"].append({"push": dep_path.name, **d.push(dep_part, dep_bytes)})
+                    ex(d, f"mv -f {dep_part} {dep_dst}")
             part, dst = f"/tmp_bt/mods/.{name}.part", f"/tmp_bt/mods/{name}"
             R["steps"].append({"push": name, **d.push(part, data)})
             ex(d, f"mv -f {part} {dst}")
