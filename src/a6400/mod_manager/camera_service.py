@@ -12,6 +12,9 @@ import shlex
 import struct
 import sys
 import threading
+import zipfile
+
+_DNU_ROOT_LOCK = threading.Lock()
 import time
 from typing import Any, Callable, Iterator
 
@@ -21,7 +24,10 @@ from src.a6400.targets.usb_debugger_compat import (
     verify_camera_debugger_compatibility,
 )
 from tools import camera_debugger as cd
+from tools.camera_transport import push_atomic, remote_sha256, timed_step, verify_live_v2_shim
 from tools.deploy_native_usb_debugger import read_preload_safe, upload_and_verify_debugger
+from tools.research.jiritsu_ram_install import JIRITSU_RAM_TARGETS
+from tools.research.package_mlv2_sd import build_mlv2_sd_package
 from tools.research.reload_mod import IM_PID, REQ as RELOAD_REQ, RESULT as RELOAD_RESULT
 from tools.research.reload_mod import hook_bytes, parse_result, parse_smod_v2
 from tools.setup_usb_debugger import build_onboarding_bundle, detect_msc_camera
@@ -31,6 +37,7 @@ from .catalog import RETIRED_MANAGED_MOD_FILENAMES
 from .ledger import KIND_DEBUGGER, KIND_SD_BOOT, KIND_TWEAK, CameraLedger, b64, unb64
 from .smod import parse_smod, validate_mod_filename
 from .tools_bundle import (
+    RELOAD_MARKER,
     configure_libusb_backend,
     ensure_pmca,
     repo_root,
@@ -97,12 +104,38 @@ TARGET_MLV2_LAYOUTS: dict[str, dict[str, Any]] = {
             "open_item": (0x15B68FD0, 12),
         },
     },
+    "ilce_7rm4a": {
+        "ref_view_base": REF_VIEW_BASE,
+        "ref_testcmd_base": REF_TESTCMD_BASE,
+        "hooks": {
+            "set_root": (REF_VIEW_BASE + 0x6E22E4, 16),
+            "refresh": (REF_VIEW_BASE + 0x6E2728, 16),
+            "open_item": (REF_VIEW_BASE + 0x6E2CEC, 12),
+        },
+    },
 }
 GUARD_REMOTE = "/tmp_bt/mlv2_guard"
 REQ_REMOTE = "/tmp_bt/mlv2.req"
 PRELOAD_REMOTE = "/etc/ld.so.preload"
 SENSER_ABSENT_MARKER = "Senser file control error 130"
 SD_BOOT_HOOK = "/setting/mlv2_sd_boot_hook.so"
+
+
+def _resolve_jiritsu_libjit(root: Path, mlv2_dir: Path, target_id: str) -> Path | None:
+    """Locate a built ``libJit.so`` RAM-launch payload for ``target_id``."""
+    candidates = [
+        mlv2_dir / "libJit.so",
+        mlv2_dir / "companion" / "libJit.so",
+        root / "artifacts" / "tests" / f"mlv2-{target_id}-ram" / "libJit.so",
+    ]
+    if target_id == "ilce_7m3":
+        candidates.append(root / "artifacts" / "tests" / "mlv2-ilce7m3-ram-usb" / "libJit.so")
+    elif target_id == "ilce_7c_203":
+        candidates.append(root / "artifacts" / "tests" / "mlv2-a7c203-ram-usb" / "libJit.so")
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
 
 
 def _build_per_property_tweak_manager(backend: Any) -> tuple[dict[str, tuple[str, Any]], Any]:
@@ -232,6 +265,166 @@ def _unique_receipt_path(receipts_dir: Path, prefix: str) -> Path:
         candidate = receipts_dir / f"{prefix}-{stamp}-{counter}.json"
         counter += 1
     return candidate
+
+
+
+_SUBBUILD_BY_VERSION_TXT: dict[str, tuple[str, str, str]] = {
+    "38111_03.2019052701": ("8.2.5.7", "ILCE-6400 FW 2.00 · 8.2.5.7 (Retail)", "ilce_6400_8257"),
+    "38111_06.2021081003": ("8.2.6.0", "ILCE-6400 FW 2.00 · 8.2.6.0", "ilce_6400"),
+}
+
+_SUBBUILD_BY_ORIL: dict[int, tuple[str, str, str]] = {
+    0x644D3380: ("8.2.5.7", "ILCE-6400 FW 2.00 · 8.2.5.7 (Retail)", "ilce_6400_8257"),
+    0x644F1000: ("8.2.6.0", "ILCE-6400 FW 2.00 · 8.2.6.0", "ilce_6400"),
+    0x644F5B80: ("1.01", "ILCE-6400A FW 1.01", "ilce_6400a"),
+    0x64588400: ("2.03", "ILCE-7C FW 2.03", "ilce_7c_203"),
+    0x64696C80: ("4.04", "ILCE-7M3 FW 4.04", "ilce_7m3"),
+    0x645B1A00: ("1.13", "ILCE-7RM4A FW 1.13", "ilce_7rm4a"),
+    0x64560700: ("2.02", "ZV-E10 FW 2.02/2.03", "zv_e10"),
+}
+
+
+def classify_camera_subbuild(
+    version_txt: str | None,
+    oril_b8: int | None,
+    oril_bc: int | None = None,
+    *,
+    model_name: str = "",
+    target_id: str = "",
+) -> dict[str, object]:
+    """Identify the camera sub-build from /version.txt and/or ORIL_DATA_VA (0xB8)."""
+    del oril_bc
+    ver_clean = (version_txt or "").strip().splitlines()[0].strip() if (version_txt or "").strip() else ""
+    oril_hex = f"{oril_b8:08x}" if oril_b8 is not None else None
+    model_upper = (model_name or "").upper()
+    is_a6100 = target_id == "ilce_6100" or "6100" in model_upper
+
+    if ver_clean in _SUBBUILD_BY_VERSION_TXT:
+        sub_id, label, resolved = _SUBBUILD_BY_VERSION_TXT[ver_clean]
+        return {
+            "subbuild_id": sub_id,
+            "subbuild_label": label,
+            "resolved_target_id": resolved,
+            "version_txt": ver_clean or None,
+            "oril_id_hex": oril_hex,
+        }
+    if oril_b8 == 0x644F1000 and is_a6100:
+        return {
+            "subbuild_id": "1.00",
+            "subbuild_label": "ILCE-6100 FW 1.00",
+            "resolved_target_id": "ilce_6100",
+            "version_txt": ver_clean or None,
+            "oril_id_hex": oril_hex,
+        }
+    if oril_b8 is not None and oril_b8 in _SUBBUILD_BY_ORIL:
+        sub_id, label, resolved = _SUBBUILD_BY_ORIL[oril_b8]
+        return {
+            "subbuild_id": sub_id,
+            "subbuild_label": label,
+            "resolved_target_id": resolved,
+            "version_txt": ver_clean or None,
+            "oril_id_hex": oril_hex,
+        }
+    return {
+        "subbuild_id": None,
+        "subbuild_label": None,
+        "resolved_target_id": target_id or None,
+        "version_txt": ver_clean or None,
+        "oril_id_hex": oril_hex,
+    }
+
+
+def parse_mod_loader_log_meta(log_text: str) -> dict[str, object]:
+    """Extract core_init version, oril_id, and diagnostic error lines from mod_loader.log."""
+    core_init: int | None = None
+    oril_b8: int | None = None
+    error_lines: list[str] = []
+    for raw_line in (log_text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        parts = line.split()
+        idx = 0
+        if len(parts) >= 3 and len(parts[0]) == 8 and all(ch in "0123456789abcdefABCDEF" for ch in parts[0]):
+            idx = 1
+        key = parts[idx] if idx < len(parts) else ""
+        val_tok = parts[idx + 1] if idx + 1 < len(parts) else ""
+        if key == "core_init" and val_tok:
+            try:
+                core_init = int(val_tok, 16)
+            except ValueError:
+                pass
+        elif key == "oril_id" and val_tok:
+            try:
+                oril_b8 = int(val_tok, 16)
+            except ValueError:
+                pass
+        elif key in ("tgl_err", "oril_err", "tgt_nomatch", "tgt_nolib"):
+            error_lines.append(line)
+    return {
+        "core_init_version": core_init,
+        "oril_b8": oril_b8,
+        "oril_id_hex": f"{oril_b8:08x}" if oril_b8 is not None else None,
+        "error_lines": error_lines[-10:],
+    }
+
+
+def inspect_remote_core(
+    core_bytes: bytes | None,
+    local_mlv2_status: dict[str, object] | None,
+    log_meta: dict[str, object],
+) -> dict[str, object]:
+    """Summarize live /tmp_bt/mlv2/core.bin capabilities and upgrade status."""
+    core_init = log_meta.get("core_init_version")
+    local_can_upgrade = bool(
+        local_mlv2_status and local_mlv2_status.get("available") and local_mlv2_status.get("tgt1_capable")
+    )
+    local_aux = bool(local_mlv2_status and local_mlv2_status.get("aux_capable"))
+    if core_bytes is None:
+        outdated = bool(isinstance(core_init, int) and core_init < 6)
+        return {
+            "remote_core_sha256": None,
+            "remote_core_bytes": 0,
+            "remote_core_tgt1_capable": None,
+            "remote_core_aux_capable": None,
+            "remote_core_excl_capable": None,
+            "remote_core_reload_capable": None,
+            "remote_core_outdated": outdated,
+            "needs_core_upgrade": bool(outdated and local_can_upgrade),
+            "core_init_version": core_init,
+            "loader_label": (
+                f"MLv2 pre-TGT1 (CTX v{core_init})" if outdated else "Not staged"
+            ),
+        }
+
+    tgt1_cap = b"oril_id" in core_bytes
+    aux_cap = b"tgt_aux_nomatch" in core_bytes
+    excl_cap = tgt1_cap and b"ctx_v4_migrated" in core_bytes
+    reload_cap = RELOAD_MARKER in core_bytes
+    outdated = ((not tgt1_cap) or (isinstance(core_init, int) and core_init < 6)
+                or (local_aux and not aux_cap))
+    if tgt1_cap and excl_cap and aux_cap:
+        label = "MLv2 build-6+ (TGT1+aux)"
+    elif tgt1_cap and excl_cap:
+        label = "MLv2 build-6+ (TGT1)"
+    elif tgt1_cap:
+        label = "MLv2 (TGT1)"
+    elif isinstance(core_init, int):
+        label = f"MLv2 pre-TGT1 (CTX v{core_init} / build-5)"
+    else:
+        label = "MLv2 pre-TGT1 (update needed)"
+    return {
+        "remote_core_sha256": _sha256_bytes(core_bytes),
+        "remote_core_bytes": len(core_bytes),
+        "remote_core_tgt1_capable": tgt1_cap,
+        "remote_core_aux_capable": aux_cap,
+        "remote_core_excl_capable": excl_cap,
+        "remote_core_reload_capable": reload_cap,
+        "remote_core_outdated": outdated,
+        "needs_core_upgrade": bool(outdated and local_can_upgrade),
+        "core_init_version": core_init,
+        "loader_label": label,
+    }
 
 
 class LiveCameraTransport:
@@ -364,6 +557,44 @@ class LiveCameraTransport:
             f"Senser USB operation failed ({detail}). Set the camera's USB Connection mode to "
             "'Auto' (not permanent Mass Storage), reconnect, and retry."
         ) from failure
+
+    def run_jiritsu_ram_install(
+        self,
+        *,
+        target_id: str,
+        archive_path: Path,
+        libjit_path: Path,
+        output_path: Path,
+        poll_receipt: bool = True,
+    ) -> dict[str, object]:
+        ensure_pmca(root=self.root, data_dir=self.data_dir)
+        configure_libusb_backend()
+        from tools.research import jiritsu_ram_install as jri
+
+        argv = [
+            "--target",
+            target_id,
+            "--archive",
+            str(archive_path),
+            "--libjit",
+            str(libjit_path),
+            "--output",
+            str(output_path),
+            "--run",
+        ]
+        if poll_receipt:
+            argv.append("--poll-receipt")
+        with self._driver_swap():
+            rc = jri.main(argv)
+        receipt: dict[str, object] = {}
+        if output_path.is_file():
+            receipt = json.loads(output_path.read_text(encoding="utf-8"))
+        if rc != 0:
+            err_marker = ((receipt.get("execution") or {}).get("receipt_status") or {}).get("marker")
+            raise RuntimeError(
+                f"Jiritsu RAM install failed for {target_id} (exit={rc}, marker={err_marker or 'unknown'})"
+            )
+        return receipt
 
     def query_tweaks(self, cam: Any) -> list[dict[str, object]]:
         ensure_pmca(root=self.root, data_dir=self.data_dir)
@@ -598,9 +829,31 @@ class CameraService:
                     "sha256": digest,
                 }
             )
-        log_tail = self._exec(
-            dbg, "tail -n 20 /tmp_bt/mods/mod_loader.log 2>/dev/null"
-        ).strip()
+        try:
+            ver_blob, _ = dbg.read_all("/version.txt", limit=4096)
+            version_txt = ver_blob.decode("utf-8", errors="replace").strip()
+        except Exception:
+            try:
+                ver_blob, _ = dbg.read_all("/version.txt", limit=4096)
+                version_txt = ver_blob.decode("utf-8", errors="replace").strip()
+            except Exception:
+                version_txt = self._exec(dbg, "cat /version.txt 2>/dev/null").strip()
+        try:
+            log_blob, _ = dbg.read_all("/tmp_bt/mods/mod_loader.log", limit=64 * 1024)
+            log_lines = log_blob.decode("utf-8", errors="replace").splitlines()
+            log_tail = "\n".join(log_lines[-60:]).strip()
+        except Exception:
+            log_tail = self._exec(
+                dbg, "tail -n 60 /tmp_bt/mods/mod_loader.log 2>/dev/null"
+            ).strip()
+        remote_core_bytes: bytes | None = None
+        if core_present:
+            try:
+                blob, truncated = dbg.read_all("/tmp_bt/mlv2/core.bin", limit=256 * 1024)
+                if not truncated and blob:
+                    remote_core_bytes = blob
+            except Exception:
+                remote_core_bytes = None
         caution_md5 = None
         if target_id == "ilce_6100":
             md5_out = self._exec(dbg, "md5sum /usr/lib/CautionConfig.so 2>/dev/null").strip().split()
@@ -615,6 +868,8 @@ class CameraService:
             "testcmd_bias": testcmd_bias,
             "hooks": hooks,
             "core_present": core_present,
+            "remote_core_bytes": remote_core_bytes,
+            "version_txt": version_txt,
             "staged_mods": staged_mods,
             "log_tail": log_tail,
             "caution_md5": caution_md5,
@@ -686,6 +941,18 @@ class CameraService:
                     hook_state = "v2"
             if hook_state == "unknown" and dbg_details.get("core_present"):
                 hook_state = "v2_core_staged"
+            log_meta = parse_mod_loader_log_meta(str(dbg_details.get("log_tail") or ""))
+            core_info = inspect_remote_core(
+                dbg_details.get("remote_core_bytes"),
+                mlv2_status,
+                log_meta,
+            )
+            subbuild = classify_camera_subbuild(
+                str(dbg_details.get("version_txt") or ""),
+                log_meta.get("oril_b8"),
+                model_name=model_name,
+                target_id=inspect_target_id,
+            )
             return {
                 "connected": True,
                 "state": "debugger_ready",
@@ -695,8 +962,8 @@ class CameraService:
                 "model_code": model_code,
                 "firmware_version": firmware_version,
                 "caution_md5": caution_md5,
-                "qualification": spec.qualification if spec else "verified",
-                "bootstrap_mode": spec.bootstrap_mode if spec else "senser_ff01",
+                "qualification": spec.qualification if spec else "unknown",
+                "bootstrap_mode": spec.bootstrap_mode if spec else "unknown",
                 "mlv2_hook_state": hook_state,
                 "staged_mods": dbg_details["staged_mods"],
                 "uptime": dbg_details["uptime"],
@@ -704,6 +971,8 @@ class CameraService:
                 "im_comm": dbg_details["im_comm"],
                 "debugger_info": dbg_details["debugger_info"],
                 "log_tail": dbg_details["log_tail"],
+                **subbuild,
+                **core_info,
                 "detail": "Native USB debugger active in normal Mass Storage mode.",
             }
 
@@ -727,6 +996,24 @@ class CameraService:
                     "detail": (
                         f"{model_name} detected in Mass Storage mode. 1-Click Install will write MLV2.TAR "
                         "to the SD card and install SD-Boot (/setting/mlv2_sd_boot.sh) via Senser."
+                    ),
+                }
+            if spec is not None and spec.bootstrap_mode == "jiritsu_ram_only" and spec.target_id in JIRITSU_RAM_TARGETS:
+                return {
+                    "connected": True,
+                    "state": "msc_jiritsu_ram",
+                    "transport": "msc",
+                    "debugger_active": False,
+                    "model_name": model_name,
+                    "model_code": msc_identity.get("model_code", ""),
+                    "firmware_version": firmware_version,
+                    "qualification": spec.qualification,
+                    "bootstrap_mode": spec.bootstrap_mode,
+                    "mlv2_hook_state": "none",
+                    "staged_mods": [],
+                    "detail": (
+                        f"{model_name} detected in Mass Storage mode. 1-Click Install will package a slim "
+                        "MLV2.TAR and RAM-launch Mod Loader v2 over Senser/Jiritsu (volatile; zero flash writes)."
                     ),
                 }
             if spec is not None and spec.bootstrap_mode != "senser_ff01":
@@ -955,13 +1242,22 @@ class CameraService:
         wants_runtime_ops = bool(mods_to_add or mods_to_update or mods_to_remove or enabled_mods)
         hook_state = camera.get("mlv2_hook_state")
         is_sd_boot = camera.get("state") == "msc_sd_boot"
+        is_jiritsu_ram = camera.get("state") == "msc_jiritsu_ram"
         needs_sd_boot_install = bool(is_sd_boot and wants_runtime_ops)
+        needs_jiritsu_ram_install = bool(is_jiritsu_ram and wants_runtime_ops)
+        needs_core_upgrade = bool(
+            camera.get("needs_core_upgrade")
+            and mlv2_status.get("available")
+            and mlv2_status.get("tgt1_capable")
+        )
         needs_runtime_sync = bool(
             (not is_sd_boot)
+            and (not is_jiritsu_ram)
             and (
                 mods_to_add
                 or mods_to_update
                 or mods_to_remove
+                or needs_core_upgrade
                 or (enabled_mods and hook_state != "v2")
             )
         )
@@ -970,6 +1266,7 @@ class CameraService:
             and camera.get("connected")
             and not camera.get("debugger_active")
             and not is_sd_boot
+            and not is_jiritsu_ram
         )
 
         if (
@@ -1081,6 +1378,42 @@ class CameraService:
                     }
                 )
 
+        jiritsu_libjit_path: Path | None = None
+        if needs_jiritsu_ram_install:
+            if not mlv2_status.get("available"):
+                blocking_errors.append(
+                    str(
+                        mlv2_status.get("error")
+                        or "No verified Mod Loader v2 build (core.bin, mlv2.req, mlv2_guard_arm) available."
+                    )
+                )
+            else:
+                mlv2_target = str(mlv2_status.get("target_id") or "ilce_6400")
+                cat_target = str(catalog.get("target_id") or "ilce_6400")
+                if mlv2_target != cat_target:
+                    blocking_errors.append(
+                        f"Mod Loader v2 build target {mlv2_target!r} does not match catalog target {cat_target!r}."
+                    )
+                jiritsu_libjit_path = _resolve_jiritsu_libjit(
+                    self.root, Path(str(mlv2_status["path"])), cat_target
+                )
+                if jiritsu_libjit_path is None:
+                    blocking_errors.append(
+                        f"Jiritsu RAM launcher libJit.so not found for {cat_target!r}; "
+                        f"build it under {Path(str(mlv2_status['path'])) / 'libJit.so'}."
+                    )
+                else:
+                    confirmation_items.append(
+                        {
+                            "kind": "jiritsu_ram_install",
+                            "title": f"RAM-Only Senser/Jiritsu Launch ({camera.get('model_name') or cat_target})",
+                            "message": (
+                                "Packages a slim MLV2.TAR with the selected mods and uploads into camera RAM "
+                                "(/tmp_bt) over Senser/Jiritsu. Zero persistent flash writes; power-cycle clears it."
+                            ),
+                        }
+                    )
+
         if needs_runtime_sync and not mlv2_status.get("available"):
             blocking_errors.append(
                 str(
@@ -1100,6 +1433,7 @@ class CameraService:
             tweak_changes
             or needs_debugger_bootstrap
             or needs_sd_boot_install
+            or needs_jiritsu_ram_install
             or sd_boot_remove_tar
             or mods_to_add
             or mods_to_update
@@ -1115,6 +1449,8 @@ class CameraService:
             "confirmation_items": confirmation_items,
             "needs_debugger_bootstrap": needs_debugger_bootstrap,
             "needs_sd_boot_install": needs_sd_boot_install,
+            "needs_jiritsu_ram_install": needs_jiritsu_ram_install,
+            "jiritsu_libjit_path": str(jiritsu_libjit_path) if jiritsu_libjit_path is not None else None,
             "sd_boot_drive_root": sd_boot_drive_root,
             "sd_boot_remove_tar": sd_boot_remove_tar,
             "sd_boot_mods": [
@@ -1249,14 +1585,15 @@ class CameraService:
                 old_root = None
                 import tools.deploy_native_usb_debugger as dnu
 
-                old_root = dnu.ROOT
-                dnu.ROOT = payload_root
                 ledger = CameraLedger(self.data_dir, identity)
                 ledger.ensure_snapshot(preload=previous_preload, preload_existed=preload_existed)
-                try:
-                    upload_and_verify_debugger(cam, spec, previous_preload, dest, manifest)
-                finally:
-                    dnu.ROOT = old_root
+                with _DNU_ROOT_LOCK:
+                    old_root = dnu.ROOT
+                    dnu.ROOT = payload_root
+                    try:
+                        upload_and_verify_debugger(cam, spec, previous_preload, dest, manifest)
+                    finally:
+                        dnu.ROOT = old_root
                 after_path = dest / "ld.so.preload.after"
                 ledger.append(
                     KIND_DEBUGGER,
@@ -1340,13 +1677,19 @@ class CameraService:
         guard_bytes = (build_dir / "mlv2_guard_arm").read_bytes()
         entries = verified_mlv2["entry_ints"]
 
+        timings_ms: dict[str, float] = {}
         receipt: dict[str, object] = {
             "mlv2_build": str(build_dir),
             "target_id": target_id,
             "core_sha256": verified_mlv2["core_sha256"],
             "mods_pushed": [],
+            "mods_unchanged": [],
             "mods_reloaded": [],
             "mods_removed": [],
+            "guard_skipped": False,
+            "core_skipped": False,
+            "shim_verified": False,
+            "timings_ms": timings_ms,
         }
 
         with self.transport.debugger_session() as dbg:
@@ -1381,43 +1724,101 @@ class CameraService:
                     "/tmp_bt is not writable on camera (enable Bluetooth / disable Airplane Mode and retry)."
                 )
 
-            emit("mlv2_sync", "running", "Running mlv2_guard check against live firmware hooks...")
-            dbg.push(GUARD_REMOTE, guard_bytes)
-            dbg.push(REQ_REMOTE, req_bytes)
-            self._exec(dbg, f"chmod 700 {GUARD_REMOTE}", check=True)
-            try:
-                check_out = self._exec(dbg, f"{GUARD_REMOTE} check {REQ_REMOTE}; echo GUARD_EXIT=$?")
-                state_line = next((ln for ln in check_out.splitlines() if ln.startswith("STATE ")), "")
-                receipt["guard_check_state"] = state_line
-
-                if "hooks=stock" in state_line:
-                    guard_op = "install"
-                elif "hooks=v1" in state_line:
-                    guard_op = "upgrade"
-                elif "hooks=v2" in state_line and "shim=shim" in state_line:
-                    guard_op = "already"
-                else:
-                    raise RuntimeError(
-                        f"Refusing install: hook state is unrecognized ({state_line or check_out.strip()!r})."
+            expect_v2 = self._expected_v2_branches(entries, testcmd_bias)
+            hooks_match_v2 = len(expect_v2) == len(hook_defs) and all(
+                k in receipt["hooks_before"] and bytes.fromhex(str(receipt["hooks_before"][k]))[:8] == e
+                for k, e in zip(hook_defs, expect_v2)
+            )
+            with timed_step(timings_ms, "preflight_v2_check"):
+                shim_check = (
+                    verify_live_v2_shim(
+                        dbg, im_pid, req_bytes, testcmd_bias=testcmd_bias, view_bias=view_bias
                     )
+                    if hooks_match_v2
+                    else {"matched": False, "reason": "hooks_not_v2"}
+                )
+                core_sha = _sha256_bytes(core_bytes)
+                remote_core_sha = remote_sha256(dbg, "/tmp_bt/mlv2/core.bin", size=len(core_bytes))
+                core_matches = remote_core_sha == core_sha
+            receipt["shim_verified"] = bool(shim_check.get("matched"))
+            receipt["shim_check"] = shim_check
 
-                emit("mlv2_sync", "running", "Staging Mod Loader v2 core.bin atomically...")
-                dbg.push("/tmp_bt/mlv2/core.bin.tmp", core_bytes)
-                self._exec(dbg, "mv -f /tmp_bt/mlv2/core.bin.tmp /tmp_bt/mlv2/core.bin", check=True)
+            if hooks_match_v2 and shim_check.get("matched") and core_matches:
+                guard_op = "already"
+                receipt["guard_skipped"] = True
+                receipt["core_skipped"] = True
+                receipt["guard_check_state"] = "STATE hooks=v2 shim=shim (verified_live)"
+                receipt["guard_result"] = "already_v2"
+                emit("mlv2_sync", "running", "Mod Loader v2 hooks, shim, and core.bin verified live; skipping guard push.")
+            else:
+                emit("mlv2_sync", "running", "Running mlv2_guard check against live firmware hooks...")
+                with timed_step(timings_ms, "push_guard"):
+                    push_atomic(dbg, GUARD_REMOTE, guard_bytes)
+                    push_atomic(dbg, REQ_REMOTE, req_bytes)
+                self._exec(dbg, f"chmod 700 {GUARD_REMOTE}", check=True)
+                try:
+                    with timed_step(timings_ms, "guard_check"):
+                        check_out = self._exec(dbg, f"{GUARD_REMOTE} check {REQ_REMOTE}; echo GUARD_EXIT=$?")
+                    state_line = next((ln for ln in check_out.splitlines() if ln.startswith("STATE ")), "")
+                    receipt["guard_check_state"] = state_line
 
-                if guard_op != "already":
-                    emit("mlv2_sync", "running", f"Applying Mod Loader v2 hooks ({guard_op})...")
-                    op_out = self._exec(dbg, f"{GUARD_REMOTE} {guard_op} {REQ_REMOTE}; echo GUARD_EXIT=$?")
-                    guard_res = next((ln for ln in op_out.splitlines() if ln.startswith("MLV2_RESULT")), "")
-                    receipt["guard_result"] = guard_res
-                    ok = "GUARD_EXIT=0" in op_out and ("INSTALLED" in op_out or "UPGRADED" in op_out)
-                    if not ok:
-                        raise RuntimeError(f"mlv2_guard {guard_op} failed: {op_out.strip()}")
-                else:
-                    receipt["guard_result"] = "already_v2"
-            finally:
-                # Delete ~678 KiB mlv2_guard + mlv2.req before staging .mod files into /tmp_bt.
-                self._exec(dbg, f"rm -f {GUARD_REMOTE} {REQ_REMOTE}")
+                    if "hooks=stock" in state_line:
+                        guard_op = "install"
+                    elif "hooks=v1" in state_line:
+                        guard_op = "upgrade"
+                    elif "hooks=v2" in state_line and "shim=shim" in state_line:
+                        guard_op = "already"
+                    else:
+                        raise RuntimeError(
+                            f"Refusing install: hook state is unrecognized ({state_line or check_out.strip()!r})."
+                        )
+
+                    receipt["core_upgraded"] = not core_matches
+                    if core_matches:
+                        receipt["core_skipped"] = True
+                    else:
+                        emit(
+                            "mlv2_sync",
+                            "running",
+                            "Upgrading Mod Loader v2 core.bin atomically to TGT1-capable build...",
+                        )
+                        with timed_step(timings_ms, "push_core"):
+                            push_atomic(dbg, "/tmp_bt/mlv2/core.bin", core_bytes)
+
+                    if guard_op != "already":
+                        emit("mlv2_sync", "running", f"Applying Mod Loader v2 hooks ({guard_op})...")
+                        with timed_step(timings_ms, "guard_apply"):
+                            op_out = self._exec(dbg, f"{GUARD_REMOTE} {guard_op} {REQ_REMOTE}; echo GUARD_EXIT=$?")
+                        guard_res = next((ln for ln in op_out.splitlines() if ln.startswith("MLV2_RESULT")), "")
+                        receipt["guard_result"] = guard_res
+                        ok = "GUARD_EXIT=0" in op_out and ("INSTALLED" in op_out or "UPGRADED" in op_out)
+                        if not ok:
+                            raise RuntimeError(f"mlv2_guard {guard_op} failed: {op_out.strip()}")
+                    else:
+                        receipt["guard_result"] = "already_v2"
+                finally:
+                    # Delete ~678 KiB mlv2_guard + mlv2.req before staging .mod files into /tmp_bt.
+                    self._exec(dbg, f"rm -f {GUARD_REMOTE} {REQ_REMOTE}")
+
+            # Fail-closed compatibility gate: refuse to stage TGT1/EXC1 mods onto a core that lacks them.
+            for item in [*plan["mods_to_add"], *plan["mods_to_update"]]:
+                fname_gate = validate_mod_filename(str(item["filename"]))
+                gate_info = parse_smod(Path(str(item["path"])).read_bytes(), filename=fname_gate)
+                if gate_info.has_targets and not verified_mlv2.get("tgt1_capable"):
+                    raise RuntimeError(
+                        f"{fname_gate} requires a TGT1-capable Mod Loader v2 core (oril_id); "
+                        "update Mod Loader v2 before installing this mod."
+                    )
+                if gate_info.has_excl and not verified_mlv2.get("excl_capable"):
+                    raise RuntimeError(
+                        f"{fname_gate} requires an EXC1-capable Mod Loader v2 core; "
+                        "update Mod Loader v2 before installing this mod."
+                    )
+                if any(aux for _b8, _bc, aux in gate_info.target_orils) and not verified_mlv2.get("aux_capable"):
+                    raise RuntimeError(
+                        f"{fname_gate} requires a TGT1-aux-capable Mod Loader v2 core (tgt_aux_nomatch); "
+                        "update Mod Loader v2 before installing this mod."
+                    )
 
             # Push newly added mods (and updated mods when loader is not yet active or SMOD v1).
             to_push = list(plan["mods_to_add"])
@@ -1433,12 +1834,15 @@ class CameraService:
             for item in to_push:
                 fname = validate_mod_filename(str(item["filename"]))
                 mod_bytes = Path(str(item["path"])).read_bytes()
-                part = f"/tmp_bt/mods/.{fname}.part"
+                mod_sha = _sha256_bytes(mod_bytes)
                 dst = f"/tmp_bt/mods/{fname}"
-                emit("mlv2_sync", "running", f"Pushing {fname} with read-back verification...")
-                dbg.push(part, mod_bytes)
-                self._exec(dbg, f"mv -f {shlex.quote(part)} {shlex.quote(dst)}", check=True)
-                receipt["mods_pushed"].append({"filename": fname, "sha256": _sha256_bytes(mod_bytes)})
+                if remote_sha256(dbg, dst, size=len(mod_bytes)) == mod_sha:
+                    receipt["mods_unchanged"].append(fname)
+                    continue
+                emit("mlv2_sync", "running", f"Pushing {fname} atomically with hash verification...")
+                with timed_step(timings_ms, f"push_mod:{fname}"):
+                    push_atomic(dbg, dst, mod_bytes)
+                receipt["mods_pushed"].append({"filename": fname, "sha256": mod_sha})
 
             for item in plan["mods_to_remove"]:
                 fname = validate_mod_filename(str(item["filename"]))
@@ -1451,14 +1855,12 @@ class CameraService:
                 fname = validate_mod_filename(str(item["filename"]))
                 mod_bytes = Path(str(item["path"])).read_bytes()
                 smod_info = parse_smod(mod_bytes, filename=fname)
-                part = f"/tmp_bt/mods/.{fname}.part"
                 dst = f"/tmp_bt/mods/{fname}"
                 emit("mlv2_sync", "running", f"Hot-reloading {fname} (open camera MENU now so Mod Loader v2 processes reload)...")
-                dbg.push(part, mod_bytes)
-                self._exec(dbg, f"mv -f {shlex.quote(part)} {shlex.quote(dst)}", check=True)
-                self._exec(dbg, f"rm -f {RELOAD_RESULT}", check=True)
-                dbg.push(RELOAD_REQ + ".part", fname.encode("ascii") + b"\n")
-                self._exec(dbg, f"mv -f {RELOAD_REQ}.part {RELOAD_REQ}", check=True)
+                with timed_step(timings_ms, f"reload_push:{fname}"):
+                    push_atomic(dbg, dst, mod_bytes)
+                    self._exec(dbg, f"rm -f {RELOAD_RESULT}", check=True)
+                    push_atomic(dbg, RELOAD_REQ, fname.encode("ascii") + b"\n")
 
                 deadline = time.monotonic() + 30.0
                 result = None
@@ -1580,6 +1982,48 @@ class CameraService:
         self.transport.run_senser(_on_senser)
         return {"sd_boot_tar": pkg_receipt, "senser_files": senser_files}
 
+    def _execute_jiritsu_ram_install(
+        self,
+        plan: dict[str, object],
+        mlv2_status: dict[str, object],
+        emit: Callable[[str, str, str], None],
+    ) -> dict[str, object]:
+        target_id = str(plan.get("target_id") or mlv2_status.get("target_id") or "ilce_7m3")
+        build_dir = Path(str(mlv2_status["path"]))
+        libjit_path = Path(str(plan["jiritsu_libjit_path"]))
+        mod_paths = [Path(str(m["path"])) for m in (plan.get("sd_boot_mods") or [])]
+
+        stage_dir = self.data_dir / "staging" / f"jiritsu-{target_id}"
+        stage_dir.mkdir(parents=True, exist_ok=True)
+        emit("jiritsu_package", "running", f"Packaging slim MLV2.TAR for {target_id} ({len(mod_paths)} mod(s))...")
+        pkg = build_mlv2_sd_package(
+            build_dir,
+            target=target_id,
+            card_out=stage_dir / "card",
+            script_out=stage_dir / "companion",
+            mods=mod_paths,
+            slim=True,
+        )
+        tar_path = Path(str(pkg["tar_path"]))
+        emit("jiritsu_package", "done", f"Packaged slim MLV2.TAR ({pkg['tar_bytes']} B).")
+
+        out_receipt = _unique_receipt_path(self.data_dir / "receipts", f"jiritsu-ram-{target_id}")
+        emit("jiritsu_ram", "running", f"Uploading slim MLV2.TAR over Senser/Jiritsu to {target_id} RAM...")
+        exec_receipt = self.transport.run_jiritsu_ram_install(
+            target_id=target_id,
+            archive_path=tar_path,
+            libjit_path=libjit_path,
+            output_path=out_receipt,
+            poll_receipt=True,
+        )
+        emit("jiritsu_ram", "done", "Mod Loader v2 RAM launch completed over Senser/Jiritsu.")
+        return {
+            "target_id": target_id,
+            "package": pkg,
+            "jiritsu_receipt_path": str(out_receipt),
+            "jiritsu_receipt": exec_receipt,
+        }
+
     def execute_install(
         self,
         plan: dict[str, object],
@@ -1696,6 +2140,9 @@ class CameraService:
             receipt["sd_boot"] = self._execute_sd_boot_install(
                 {**plan, "ledger_group": receipt["timestamp"]}, mlv2_status, emit, msc_identity
             )
+
+        if plan.get("needs_jiritsu_ram_install"):
+            receipt["jiritsu_ram"] = self._execute_jiritsu_ram_install(plan, mlv2_status, emit)
 
         if plan.get("needs_runtime_sync"):
             if tweak_changes and not needs_bootstrap and not self._can_reach_debugger():
@@ -1897,6 +2344,122 @@ class CameraService:
 
         self.transport.run_senser(_on_senser)
         return result
+
+    def export_support_bundle(
+        self,
+        *,
+        mlv2_status: dict[str, object] | None = None,
+        output_dir: Path | None = None,
+    ) -> dict[str, object]:
+        """Collect a read-only diagnostic zip bundle (logs, /version.txt, core & mod hashes)."""
+        bundle_root_dir = Path(output_dir) if output_dir is not None else (self.data_dir / "support-bundles")
+        bundle_root_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        zip_path = bundle_root_dir / f"support-bundle-{stamp}.zip"
+
+        log_paths = (
+            "/tmp_bt/mods/mod_loader.log",
+            "/tmp_bt/mods/film_sim_live.log",
+            "/tmp_bt/mods/film_post.log",
+            "/tmp_bt/mods/rear_lcd_60fps.log",
+            "/tmp_bt/mods/dcv_soft.log",
+        )
+        manifest: dict[str, object] = {
+            "schema": "bionzx-support-bundle/v1",
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+            "logs": {},
+            "staged_mods": [],
+        }
+        collected_files: dict[str, bytes] = {}
+
+        with self.transport.debugger_session() as dbg:
+            try:
+                ver_blob, _ = dbg.read_all("/version.txt", limit=4096)
+                version_txt = ver_blob.decode("utf-8", errors="replace").strip()
+            except Exception:
+                version_txt = self._exec(dbg, "cat /version.txt 2>/dev/null").strip()
+            uptime_txt = self._exec(dbg, "cat /proc/uptime").strip()
+            collected_files["version.txt"] = (version_txt + "\n").encode("utf-8") if version_txt else b""
+            collected_files["uptime.txt"] = (uptime_txt + "\n").encode("utf-8") if uptime_txt else b""
+
+            for rpath in log_paths:
+                try:
+                    data, truncated = dbg.read_all(rpath, limit=256 * 1024)
+                except Exception:
+                    data, truncated = b"", False
+                name = Path(rpath).name
+                if data:
+                    collected_files[f"logs/{name}"] = data
+                    manifest["logs"][name] = {"bytes": len(data), "truncated": truncated}
+
+            core_bytes: bytes | None = None
+            try:
+                if self._exec(dbg, "test -f /tmp_bt/mlv2/core.bin && echo YES").strip() == "YES":
+                    blob, truncated = dbg.read_all("/tmp_bt/mlv2/core.bin", limit=256 * 1024)
+                    if not truncated and blob:
+                        core_bytes = blob
+            except Exception:
+                core_bytes = None
+
+            mod_loader_text = collected_files.get("logs/mod_loader.log", b"").decode("utf-8", errors="replace")
+            log_meta = parse_mod_loader_log_meta(mod_loader_text)
+            core_info = inspect_remote_core(core_bytes, mlv2_status, log_meta)
+            subbuild = classify_camera_subbuild(version_txt, log_meta.get("oril_b8"))
+
+            raw_mods = self._exec(dbg, 'for f in /tmp_bt/mods/*.mod; do [ -f "$f" ] && echo "$f"; done')
+            staged_entries: list[dict[str, object]] = []
+            for ln in raw_mods.splitlines():
+                remote_path = ln.strip()
+                if not remote_path.endswith(".mod"):
+                    continue
+                fname = Path(remote_path).name
+                entry: dict[str, object] = {"filename": fname, "remote_path": remote_path}
+                try:
+                    mbytes, truncated = dbg.read_all(remote_path, limit=1024 * 1024)
+                    entry["bytes"] = len(mbytes)
+                    entry["truncated"] = truncated
+                    if not truncated:
+                        entry["sha256"] = _sha256_bytes(mbytes)
+                        info = parse_smod(mbytes, filename=fname)
+                        entry["smod"] = {
+                            "version": info.version,
+                            "flags": info.flags,
+                            "hook_count": info.hook_count,
+                            "has_targets": info.has_targets,
+                            "has_reloc": info.has_reloc,
+                            "has_submenu": info.has_submenu,
+                            "has_excl": info.has_excl,
+                            "targets_count": info.targets_count,
+                        }
+                except Exception as exc:
+                    entry["error"] = f"{type(exc).__name__}: {exc}"
+                staged_entries.append(entry)
+
+            manifest["staged_mods"] = staged_entries
+            manifest["subbuild"] = subbuild
+            manifest["core"] = core_info
+            manifest["log_meta"] = log_meta
+            manifest["summary"] = {
+                "subbuild_id": subbuild.get("subbuild_id"),
+                "subbuild_label": subbuild.get("subbuild_label"),
+                "oril_id_hex": subbuild.get("oril_id_hex"),
+                "loader_label": core_info.get("loader_label"),
+                "needs_core_upgrade": core_info.get("needs_core_upgrade"),
+                "staged_mod_count": len(staged_entries),
+            }
+
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("manifest.json", json.dumps(manifest, indent=2) + "\n")
+            for arcname, payload in collected_files.items():
+                if payload:
+                    zf.writestr(arcname, payload)
+
+        return {
+            "status": "support_bundle_exported",
+            "bundle_path": str(zip_path),
+            "filename": zip_path.name,
+            "summary": manifest["summary"],
+        }
 
     def list_receipts(self, limit: int = 15) -> list[dict[str, object]]:
         """List recent install and SD sync receipts newest-first."""
