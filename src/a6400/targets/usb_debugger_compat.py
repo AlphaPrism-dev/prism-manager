@@ -198,6 +198,25 @@ USB_DEBUGGER_TARGETS: Mapping[str, DebuggerTargetSpec] = {
             "volatile libJit.so RAM launch + SD-boot (MLV2.TAR, MLV2_TARGET=ilce_7m3) are used for runtime mods."
         ),
     ),
+    "ilce_7rm4": DebuggerTargetSpec(
+        target_id="ilce_7rm4",
+        model_name="ILCE-7RM4",
+        firmware_versions=("1.20",),
+        qualification="reference",
+        usb_extcmd_size=14796,
+        usb_extcmd_normalized_sha256="unverified",
+        usb_extcmd_exact_sha256s=(),
+        usb_extcmd_reference_paths=(),
+        libusbcmd_size=15996,
+        libusbcmd_sha256="unverified",
+        bootstrap_mode="jiritsu_ram_only",
+        notes=(
+            "ILCE-7RM4 (FW 1.20, build 39110_04.2020071501) reference profile. "
+            "No Senser FileControl debugger installer is qualified; volatile Jiritsu SET_FILE2 -> dlopen "
+            "libJit.so USB-chunk RAM launch + Mod Loader v2 (MLV2_TARGET=ilce_7rm4) are used for runtime mods "
+            "(RAM launch, Mods tab, and stock cold-restart rollback verified on physical ILCE-7RM4 FW 1.20 hardware)."
+        ),
+    ),
     "ilce_6400a": DebuggerTargetSpec(
         target_id="ilce_6400a",
         model_name="ILCE-6400A",
@@ -280,6 +299,8 @@ def get_debugger_target(target_id: str) -> DebuggerTargetSpec:
         key = "ilce_7c_203"
     elif key in ("a7m3", "a7iii"):
         key = "ilce_7m3"
+    elif key in ("a7rm4", "a7riv", "ilce_7rm4_120"):
+        key = "ilce_7rm4"
     if key not in USB_DEBUGGER_TARGETS:
         known = ", ".join(list_debugger_targets())
         raise KeyError(
