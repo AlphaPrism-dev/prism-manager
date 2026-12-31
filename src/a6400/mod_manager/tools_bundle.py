@@ -852,6 +852,7 @@ def get_toolchain_status(
         bundle_dir=bundle_dir,
         target_id=target_id,
     )
+    mlv2["official_release_tag"] = MLV2_RELEASE_TAG
     v5_path = find_arrivederci_v5(root=base_root, data_dir=d_dir, bundle_dir=bundle_dir)
     return {
         "frozen": is_frozen(),
@@ -866,7 +867,7 @@ def get_toolchain_status(
         "arrivederci_v5": {
             "ready": v5_path is not None,
             "version": "v5",
-            "release_tag": MLV2_RELEASE_TAG,
+            "release_tag": str(ARRIVEDERCI_V5_ASSET["release_tag"]),
             "path": str(v5_path) if v5_path else None,
             "sha256": ARRIVEDERCI_V5_ASSET["sha256"],
         },
