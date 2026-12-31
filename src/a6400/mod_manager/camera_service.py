@@ -1128,11 +1128,10 @@ class CameraService:
         known_tweaks: dict[str, bool] | None = None,
     ) -> dict[str, object]:
         """Compute an explicit, fail-closed diff and execution plan from user toggles."""
-        raw_runtime_mods = selection.get("runtime_mods")
-        runtime_mods_provided = isinstance(raw_runtime_mods, dict)
+        runtime_mods_provided = isinstance(selection.get("runtime_mods"), dict)
         runtime_sel: dict[str, bool] = {
-            str(k): bool(v) for k, v in (raw_runtime_mods or {}).items()
-        } if runtime_mods_provided else {}
+            str(k): bool(v) for k, v in (selection.get("runtime_mods") or {}).items()
+        }
         tweak_sel: dict[str, bool | None] = dict(selection.get("pmca_tweaks") or {})
 
         catalog_mods = {str(m["id"]): m for m in catalog.get("runtime_mods", [])}
