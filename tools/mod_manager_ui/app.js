@@ -822,6 +822,10 @@
       ["verify", "Verify local mods and checksums"],
       ...(plan.tweak_changes?.length ? [["tweaks", "Apply permanent PMCA tweaks & verify read-back"]] : []),
       ...(plan.needs_debugger_bootstrap ? [["bootstrap", "Bootstrap native USB debugger (/setting)"]] : []),
+      ...(plan.needs_jiritsu_ram_install ? [
+        ["jiritsu_package", "Package slim MLV2.TAR for RAM launch"],
+        ["jiritsu_ram", "Upload Mod Loader v2 over Senser/Jiritsu to camera RAM"],
+      ] : []),
       ...(plan.needs_runtime_sync ? [["mlv2_sync", "Install Mod Loader v2 & sync runtime .mod files"]] : []),
       ["receipt", "Save verification receipt"],
     ];
@@ -1517,6 +1521,7 @@
       title: "Recommended + unlimited recording",
       badge: "Permanent, undoable",
       describe: (c) => `Everything in Recommended, plus removing the video recording time limit. Saved in the camera; "Restore camera to stock" undoes it.`,
+      available: () => isPmcaSupported(),
       tweaks: { recLimit: true },
     },
   };
