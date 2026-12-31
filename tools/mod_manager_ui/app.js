@@ -278,8 +278,9 @@
     return isOfflineBuild() ? "Missing or damaged in this install. Reinstall the Mod Manager." : onlineHint;
   }
 
+  // Reads the toolchain's official download release tag (not the active build's tag).
   function mlv2ReleaseTag(toolchain = state.toolchain) {
-    return toolchain?.mlv2?.official_release_tag || toolchain?.mlv2?.release_tag || null;
+    return toolchain?.mlv2?.official_release_tag || null;
   }
 
   function renderMlv2Banner() {
@@ -288,11 +289,13 @@
     const cam = state.camera;
     if (mlv2 && mlv2.available && cam && cam.connected && cam.needs_core_upgrade) {
       const loaderLabel = cam.loader_label || "pre-TGT1 Mod Loader v2";
-      const releaseTag = mlv2ReleaseTag() || "Mod Loader v2";
+      const releaseLabel = mlv2.is_official_release && mlv2.release_tag
+        ? `the TGT1-capable ${mlv2.release_tag}`
+        : "the selected TGT1-capable Mod Loader v2 build";
       banner.innerHTML = `
         <div>
           <strong>Camera Mod Loader v2 update recommended:</strong>
-          <span>Camera is running <code>${esc(loaderLabel)}</code>. Sync / Install will upgrade <code>core.bin</code> to TGT1-capable ${esc(releaseTag)} before staging mods.</span>
+          <span>Camera is running <code>${esc(loaderLabel)}</code>. Sync / Install will upgrade <code>core.bin</code> to ${esc(releaseLabel)} before staging mods.</span>
         </div>
       `;
       banner.classList.remove("hidden");
