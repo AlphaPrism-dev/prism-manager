@@ -1128,9 +1128,11 @@ class CameraService:
         known_tweaks: dict[str, bool] | None = None,
     ) -> dict[str, object]:
         """Compute an explicit, fail-closed diff and execution plan from user toggles."""
+        raw_runtime_mods = selection.get("runtime_mods")
+        runtime_mods_provided = isinstance(raw_runtime_mods, dict)
         runtime_sel: dict[str, bool] = {
-            str(k): bool(v) for k, v in (selection.get("runtime_mods") or {}).items()
-        }
+            str(k): bool(v) for k, v in (raw_runtime_mods or {}).items()
+        } if runtime_mods_provided else {}
         tweak_sel: dict[str, bool | None] = dict(selection.get("pmca_tweaks") or {})
 
         catalog_mods = {str(m["id"]): m for m in catalog.get("runtime_mods", [])}
@@ -1352,9 +1354,13 @@ class CameraService:
             )
 
         # Every runtime mod switched OFF: the card package must go, or it keeps loading the old mods.
+        # An explicit empty runtime_mods map also counts as all-off; a missing key does not.
+        all_runtime_mods_off = bool(runtime_mods_provided and not any(runtime_sel.values()))
         sd_boot_remove_tar: str | None = None
-        if is_sd_boot and runtime_sel and not any(runtime_sel.values()):
-            cards = [d for d in sd_sync.list_sd_drives() if d.get("looks_like_sony_sd") and d.get("has_mlv2_tar")]
+        if is_sd_boot and all_runtime_mods_off:
+            drives = sd_sync.list_sd_drives()
+            sony_cards = [d for d in drives if d.get("looks_like_sony_sd")]
+            cards = [d for d in sony_cards if d.get("has_mlv2_tar")]
             if len(cards) == 1:
                 sd_boot_remove_tar = str(Path(str(cards[0]["root"])) / "MLV2.TAR")
                 confirmation_items.append(
@@ -1366,6 +1372,11 @@ class CameraService:
                 )
             elif cards:
                 blocking_errors.append("Several SD cards hold MLV2.TAR; leave only the camera's card connected.")
+            elif not sony_cards:
+                blocking_errors.append(
+                    "All runtime mods are off, but no Sony SD card is visible to verify MLV2.TAR removal. "
+                    "Connect the camera's SD card (a card with DCIM, PRIVATE or AVF_INFO) and retry."
+                )
 
         sd_boot_drive_root: str | None = None
         if needs_sd_boot_install:
