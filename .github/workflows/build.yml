@@ -23,9 +23,17 @@ jobs:
         with:
           repository: AlphaPrism-dev/prism-mods
           path: _prism_mods
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: AlphaPrism-dev/prism-research
+          path: _prism_research
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
+      # shortcut: main imports modules that only exist in prism-research (the tests put both on PYTHONPATH);
+      # delete this once the repository carries them itself.
+      - name: Fill in modules missing from this repository (existing files win)
+        run: python -c "import os,shutil; [shutil.copytree('_prism_research/'+d, d, dirs_exist_ok=True, copy_function=lambda a,b: os.path.exists(b) or shutil.copy2(a,b)) for d in ('src','tools')]"
       - name: Stage official mods
         shell: pwsh
         run: if (Test-Path _prism_mods\mods) { Copy-Item -Path _prism_mods\mods -Destination mods -Recurse -Force }
@@ -73,9 +81,17 @@ jobs:
         with:
           repository: AlphaPrism-dev/prism-mods
           path: _prism_mods
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: AlphaPrism-dev/prism-research
+          path: _prism_research
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
+      # shortcut: main imports modules that only exist in prism-research (the tests put both on PYTHONPATH);
+      # delete this once the repository carries them itself.
+      - name: Fill in modules missing from this repository (existing files win)
+        run: python -c "import os,shutil; [shutil.copytree('_prism_research/'+d, d, dirs_exist_ok=True, copy_function=lambda a,b: os.path.exists(b) or shutil.copy2(a,b)) for d in ('src','tools')]"
       - name: Install system libraries
         if: runner.os == 'Linux'
         run: |
