@@ -113,12 +113,16 @@ def main():
     a = ap.parse_args()
     data = a.mod.read_bytes()
     smod = parse_smod_v2(data)
+    from src.a6400.mod_manager.smod import parse_smod
+    smod_meta = parse_smod(data, filename=a.mod.name)
     name = a.mod.name
     if not name.endswith(".mod") or "/" in name or len(name) > 47:
         raise SystemExit("mod file name must be NAME.mod, at most 47 characters")
     core = a.core.read_bytes() if a.core else None
     if core is not None and CORE_MARKER not in core:
         raise SystemExit("--core does not contain the reload request path; it is not reload-capable")
+    if core is not None and (smod_meta.has_targets or smod_meta.has_excl) and b"oril_id" not in core:
+        raise SystemExit(f"{a.mod.name} requires a TGT1/EXC1-capable core.bin (oril_id)")
 
     from src.a6400.mod_manager.catalog import resolve_required_mod_paths
     from tools.camera_debugger import OP_EXEC, connect

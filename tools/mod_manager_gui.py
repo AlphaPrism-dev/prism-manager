@@ -109,6 +109,7 @@ class ModManagerApi:
         self._window: Any = None
 
         self._lock = threading.Lock()
+        self._msc_switch_lock = threading.Lock()
         self._events: deque[dict[str, Any]] = deque(maxlen=400)
         self._seq = 0
         self._job_active = False
@@ -434,6 +435,7 @@ class ModManagerApi:
         return desired, managed
 
     def preview_sd_sync(self, drive_root: str, runtime_selection: dict[str, bool]) -> dict[str, Any]:
+        self._refuse_in_practice("SD card sync")
         desired, managed = self._selected_mod_dicts(runtime_selection or {})
         plan = plan_sd_sync(drive_root, desired, managed)
         return {"plan": plan}
@@ -450,6 +452,7 @@ class ModManagerApi:
         }
 
     def export_sd_boot_tar(self, drive_root: str, runtime_selection: dict[str, bool]) -> dict[str, Any]:
+        self._refuse_in_practice("SD-Boot export")
         desired, _managed = self._selected_mod_dicts(runtime_selection or {})
         mlv2 = self._toolchain()["mlv2"]
         if not mlv2.get("available") or not mlv2.get("path"):
@@ -470,6 +473,8 @@ class ModManagerApi:
         }
 
     def prepare_tools(self) -> dict[str, Any]:
+        self._refuse_in_practice("Preparing tools")
+
         def _run(_cancel: threading.Event) -> None:
             status = prepare_tools(
                 root=self.root,
@@ -538,7 +543,14 @@ class ModManagerApi:
         return {"opened": RELEASES_PAGE}
 
     def detect_and_prepare(self) -> dict[str, Any]:
-        """Wizard step 1: detect the camera; if it is in MTP/PC Remote, ask it once to switch to MSC."""
+        """Wizard step 1: detect the camera; if it is in MTP/PC Remote, ask it to switch to MSC.
+
+        The one automatic attempt is latched only when the request actually reached a
+        device (or raised); an empty result means no PTP camera was present, so a later
+        poll after the camera is plugged in can still switch it. A non-blocking
+        in-flight lock makes overlapping polls skip the switch instead of sending it
+        again while the first request is still running.
+        """
         with self._lock:
             busy = self._job_active
         if busy:
@@ -546,16 +558,22 @@ class ModManagerApi:
         toolchain = self._toolchain()
         camera = self.service.detect_camera(mlv2_status=toolchain["mlv2"])
         switched = None
-        if not camera.get("connected") and not getattr(self, "_msc_switch_tried", False):
+        if not camera.get("connected"):
             switch = getattr(getattr(self.service, "transport", None), "switch_to_msc", None)
-            if callable(switch):
-                self._msc_switch_tried = True  # one automatic attempt per app session
+            if callable(switch) and self._msc_switch_lock.acquire(blocking=False):
                 try:
-                    switched = switch()
-                except Exception as exc:
-                    switched = [{"sent": False, "error": f"{type(exc).__name__}: {exc}"}]
-                if any(s.get("sent") for s in switched or []):
-                    camera = self.service.detect_camera(mlv2_status=toolchain["mlv2"])
+                    if not getattr(self, "_msc_switch_tried", False):
+                        try:
+                            switched = switch()
+                        except Exception as exc:
+                            switched = [{"sent": False, "error": f"{type(exc).__name__}: {exc}"}]
+                        if switched:
+                            # One automatic attempt per app session once a camera was found or the call failed.
+                            self._msc_switch_tried = True
+                        if any(s.get("sent") for s in switched or []):
+                            camera = self.service.detect_camera(mlv2_status=toolchain["mlv2"])
+                finally:
+                    self._msc_switch_lock.release()
         self._last_camera = camera
         status = self.usb_driver_status() if os.name == "nt" else None
         return {"camera": camera, "toolchain": toolchain, "switched": switched, "usb_driver": status}
@@ -626,6 +644,13 @@ class ModManagerApi:
             )
         key = "mlv2_dir" if tid == "ilce_6400" else f"mlv2_dir_{tid}"
         save_settings(self.data_dir, {key: str(Path(folder_path).resolve())})
+        return {"toolchain": self._toolchain()}
+
+    def clear_mlv2_folder(self) -> dict[str, Any]:
+        """Remove the saved local Mod Loader v2 folder override for the active target."""
+        tid = self._target_id()
+        key = "mlv2_dir" if tid == "ilce_6400" else f"mlv2_dir_{tid}"
+        save_settings(self.data_dir, {key: None})
         return {"toolchain": self._toolchain()}
 
     def pick_mlv2_folder(self) -> dict[str, Any]:
@@ -784,6 +809,7 @@ API_DISPATCH_METHODS = (
     "start_restore_stock",
     "start_undo_last",
     "set_mlv2_folder",
+    "clear_mlv2_folder",
     "pick_mlv2_folder",
     "run_debugger_check_only",
     "collect_onboarding",
@@ -1053,15 +1079,19 @@ def launch_desktop(
         raise DesktopUnavailable(str(exc)) from exc
 
     index_url = (UI_DIR / "index.html").resolve().as_uri()
-    window = webview_module.create_window(
-        "Sony BIONZ X Mod Manager",
-        url=index_url,
-        js_api=api,
-        width=1140,
-        height=780,
-        min_size=(940, 640),
-        background_color="#0B0D12",
-    )
+    try:
+        window = webview_module.create_window(
+            "Sony BIONZ X Mod Manager",
+            url=index_url,
+            js_api=api,
+            width=1140,
+            height=780,
+            min_size=(940, 640),
+            background_color="#0B0D12",
+        )
+    except Exception as exc:
+        # Keep the API alive: main() reuses it for the browser fallback.
+        raise DesktopUnavailable(f"{type(exc).__name__}: {exc}") from exc
     api.attach_window(window)
     result: dict[str, Any] = {"loaded": False, "runtime": prepared["report"]}
 

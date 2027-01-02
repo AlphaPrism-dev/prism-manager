@@ -113,6 +113,15 @@ TARGET_MLV2_LAYOUTS: dict[str, dict[str, Any]] = {
             "open_item": (0x15E4892C, 12),
         },
     },
+    "ilce_7rm4": {
+        "ref_view_base": REF_VIEW_BASE,
+        "ref_testcmd_base": REF_TESTCMD_BASE,
+        "hooks": {
+            "set_root": (REF_VIEW_BASE + 0x6D7AB4, 16),
+            "refresh": (REF_VIEW_BASE + 0x6D7EF8, 16),
+            "open_item": (REF_VIEW_BASE + 0x6D84BC, 12),
+        },
+    },
     "ilce_7rm4a": {
         "ref_view_base": REF_VIEW_BASE,
         "ref_testcmd_base": REF_TESTCMD_BASE,
@@ -141,6 +150,8 @@ def _resolve_jiritsu_libjit(root: Path, mlv2_dir: Path, target_id: str) -> Path 
         candidates.append(root / "artifacts" / "tests" / "mlv2-ilce7m3-ram-usb" / "libJit.so")
     elif target_id == "ilce_7c_203":
         candidates.append(root / "artifacts" / "tests" / "mlv2-a7c203-ram-usb" / "libJit.so")
+    elif target_id == "ilce_7rm4":
+        candidates.append(root / "artifacts" / "tests" / "mlv2-ilce7rm4-ram-usb" / "libJit.so")
     for cand in candidates:
         if cand.is_file():
             return cand
@@ -280,6 +291,7 @@ def _unique_receipt_path(receipts_dir: Path, prefix: str) -> Path:
 _SUBBUILD_BY_VERSION_TXT: dict[str, tuple[str, str, str]] = {
     "38111_03.2019052701": ("8.2.5.7", "ILCE-6400 FW 2.00 · 8.2.5.7 (Retail)", "ilce_6400_8257"),
     "38111_06.2021081003": ("8.2.6.0", "ILCE-6400 FW 2.00 · 8.2.6.0", "ilce_6400"),
+    "39110_04.2020071501": ("1.20", "ILCE-7RM4 FW 1.20", "ilce_7rm4"),
 }
 
 _SUBBUILD_BY_ORIL: dict[int, tuple[str, str, str]] = {
@@ -288,6 +300,7 @@ _SUBBUILD_BY_ORIL: dict[int, tuple[str, str, str]] = {
     0x644F5B80: ("1.01", "ILCE-6400A FW 1.01", "ilce_6400a"),
     0x64588400: ("2.03", "ILCE-7C FW 2.03", "ilce_7c_203"),
     0x64696C80: ("4.04", "ILCE-7M3 FW 4.04", "ilce_7m3"),
+    0x6458D180: ("1.20", "ILCE-7RM4 FW 1.20", "ilce_7rm4"),
     0x645B1A00: ("1.13", "ILCE-7RM4A FW 1.13", "ilce_7rm4a"),
     0x64560700: ("2.02", "ZV-E10 FW 2.02/2.03", "zv_e10"),
 }
@@ -897,12 +910,7 @@ class CameraService:
         msc_model = (msc_identity or {}).get("model_name") or ""
         msc_fw = (msc_identity or {}).get("firmware_version") or ""
         msc_spec = find_debugger_target_by_model(msc_model, msc_fw or None) if msc_model else None
-        if msc_spec is not None:
-            inspect_target_id = msc_spec.target_id
-        elif msc_model:
-            inspect_target_id = "unknown"
-        else:
-            inspect_target_id = target_id
+        inspect_target_id = msc_spec.target_id if msc_spec is not None else "unknown"
 
         dbg_details: dict[str, object] | None = None
         dbg_error: str | None = None
@@ -914,21 +922,18 @@ class CameraService:
             dbg_error = f"{type(exc).__name__}: {exc}"
 
         if dbg_details is not None:
-            default_model = {
-                "ilce_6400a": "ILCE-6400A",
-                "ilce_6100": "ILCE-6100",
-                "ilce_7c": "ILCE-7C",
-                "ilce_7c_203": "ILCE-7C",
-                "ilce_7m3": "ILCE-7M3",
-                "zv_e10": "ZV-E10",
-            }.get(target_id, "ILCE-6400")
-            model_name = msc_model or default_model
+            model_name = msc_model or "Unknown Sony Camera"
             model_code = (msc_identity or {}).get("model_code") or ""
             caution_md5 = dbg_details.get("caution_md5")
             firmware_version = msc_fw
-            if not firmware_version and inspect_target_id == "ilce_6100" and caution_md5 == "a19110bd3d3dc7c45b4437a0cbba4839":
+            if (
+                not firmware_version
+                and msc_spec is not None
+                and msc_spec.target_id == "ilce_6100"
+                and caution_md5 == "a19110bd3d3dc7c45b4437a0cbba4839"
+            ):
                 firmware_version = "1.00"
-            spec = msc_spec if msc_model else find_debugger_target_by_model(model_name, firmware_version or None)
+            spec = msc_spec
             hook_state = "unknown"
             hooks = dbg_details.get("hooks", {})
             testcmd_bias = dbg_details.get("testcmd_bias")
@@ -1128,6 +1133,7 @@ class CameraService:
         known_tweaks: dict[str, bool] | None = None,
     ) -> dict[str, object]:
         """Compute an explicit, fail-closed diff and execution plan from user toggles."""
+        runtime_mods_provided = isinstance(selection.get("runtime_mods"), dict)
         runtime_sel: dict[str, bool] = {
             str(k): bool(v) for k, v in (selection.get("runtime_mods") or {}).items()
         }
@@ -1338,6 +1344,12 @@ class CameraService:
                         f"Mod Loader v2 runtime mods are not qualified for {cam_spec.model_name} "
                         f"({cam_spec.target_id!r}); disable runtime mods to apply PMCA tweaks only."
                     )
+            elif cam_spec is None:
+                blocking_errors.append(
+                    f"Connected camera {str(camera.get('model_name') or 'Unknown Sony Camera').strip() or 'Unknown Sony Camera'} "
+                    f"firmware {cam_fw or 'unknown'!r} is not a registered debugger target "
+                    "(unregistered model/firmware); refusing runtime mod deployment."
+                )
 
         if needs_debugger_bootstrap:
             confirmation_items.append(
@@ -1352,9 +1364,13 @@ class CameraService:
             )
 
         # Every runtime mod switched OFF: the card package must go, or it keeps loading the old mods.
+        # An explicit empty runtime_mods map also counts as all-off; a missing key does not.
+        all_runtime_mods_off = bool(runtime_mods_provided and not any(runtime_sel.values()))
         sd_boot_remove_tar: str | None = None
-        if is_sd_boot and runtime_sel and not any(runtime_sel.values()):
-            cards = [d for d in sd_sync.list_sd_drives() if d.get("looks_like_sony_sd") and d.get("has_mlv2_tar")]
+        if is_sd_boot and all_runtime_mods_off:
+            drives = sd_sync.list_sd_drives()
+            sony_cards = [d for d in drives if d.get("looks_like_sony_sd")]
+            cards = [d for d in sony_cards if d.get("has_mlv2_tar")]
             if len(cards) == 1:
                 sd_boot_remove_tar = str(Path(str(cards[0]["root"])) / "MLV2.TAR")
                 confirmation_items.append(
@@ -1366,6 +1382,11 @@ class CameraService:
                 )
             elif cards:
                 blocking_errors.append("Several SD cards hold MLV2.TAR; leave only the camera's card connected.")
+            elif not sony_cards:
+                blocking_errors.append(
+                    "All runtime mods are off, but no Sony SD card is visible to verify MLV2.TAR removal. "
+                    "Connect the camera's SD card (a card with DCIM, PRIVATE or AVF_INFO) and retry."
+                )
 
         sd_boot_drive_root: str | None = None
         if needs_sd_boot_install:
@@ -1574,7 +1595,11 @@ class CameraService:
         if spec is not None and spec.bootstrap_mode != "senser_ff01":
             raise RuntimeError(f"{spec.model_name} does not use Senser FileControl.")
 
-        payload_root = resolve_debugger_payload_root(root=self.root, data_dir=self.data_dir)
+        payload_root = resolve_debugger_payload_root(
+            root=self.root,
+            data_dir=self.data_dir,
+            target_id=spec.target_id if spec is not None else "ilce_6400",
+        )
         outcome: dict[str, object] = {}
 
         def _on_senser(cam: Any) -> None:

@@ -27,6 +27,7 @@
     start_undo_last: [],
     install_usb_driver: ["pid"],
     set_mlv2_folder: ["folder_path"],
+    clear_mlv2_folder: [],
     pick_mlv2_folder: [],
     run_debugger_check_only: [],
     collect_onboarding: [],
@@ -255,6 +256,8 @@
       subEl.textContent = "Mass Storage Ready · 1-Click will bootstrap debugger";
     } else if (cam.state === "msc_sd_boot") {
       subEl.textContent = "Mass Storage Ready · SD-Boot (MLV2.TAR)";
+    } else if (cam.state === "msc_jiritsu_ram") {
+      subEl.textContent = "Mass Storage Ready · RAM Launch (Senser/Jiritsu)";
     } else if (cam.state === "msc_blocked") {
       subEl.textContent = `Blocked (${cam.bootstrap_mode})`;
     } else {
@@ -278,16 +281,24 @@
     return isOfflineBuild() ? "Missing or damaged in this install. Reinstall the Mod Manager." : onlineHint;
   }
 
+  // Reads the toolchain's official download release tag (not the active build's tag).
+  function mlv2ReleaseTag(toolchain = state.toolchain) {
+    return toolchain?.mlv2?.official_release_tag || null;
+  }
+
   function renderMlv2Banner() {
     const banner = document.getElementById("mlv2-banner");
     const mlv2 = state.toolchain?.mlv2;
     const cam = state.camera;
     if (mlv2 && mlv2.available && cam && cam.connected && cam.needs_core_upgrade) {
       const loaderLabel = cam.loader_label || "pre-TGT1 Mod Loader v2";
+      const releaseLabel = mlv2.is_official_release && mlv2.release_tag
+        ? `the TGT1-capable ${mlv2.release_tag}`
+        : "the selected TGT1-capable Mod Loader v2 build";
       banner.innerHTML = `
         <div>
           <strong>Camera Mod Loader v2 update recommended:</strong>
-          <span>Camera is running <code>${esc(loaderLabel)}</code>. Sync / Install will upgrade <code>core.bin</code> to TGT1-capable build-6 before staging mods.</span>
+          <span>Camera is running <code>${esc(loaderLabel)}</code>. Sync / Install will upgrade <code>core.bin</code> to ${esc(releaseLabel)} before staging mods.</span>
         </div>
       `;
       banner.classList.remove("hidden");
@@ -309,9 +320,11 @@
       ? "Build Mod Loader v2 with --target a7c_203 or select your local ILCE-7C (FW 2.03) build folder."
       : targetId === "ilce_7m3"
       ? "Build Mod Loader v2 with --target ilce_7m3 or select your local ILCE-7M3 (FW 4.04) build folder."
+      : targetId === "ilce_7rm4"
+      ? "Build Mod Loader v2 with --target ilce_7rm4 or select your local ILCE-7RM4 (FW 1.20) build folder."
       : targetId === "zv_e10"
       ? "Build Mod Loader v2 with --target zve10 or select your local ZV-E10 (FW 2.02 / 2.03) build folder."
-      : missingToolHint("Download the official mlv2-layout-build-5 release or select a local build folder.");
+      : missingToolHint(`Download the official ${mlv2ReleaseTag() || "Mod Loader v2"} release or select a local build folder.`);
     banner.innerHTML = `
       <div>
         <strong>Mod Loader v2 build not found:</strong>
@@ -320,11 +333,13 @@
       <div style="display:flex;gap:8px;flex-shrink:0">
         ${isCustomTarget || isOfflineBuild() ? "" : `<button id="btn-banner-download-release" class="btn btn-primary" type="button">Download Official Release</button>`}
         <button id="btn-banner-pick-mlv2" class="btn btn-secondary" type="button">Select MLv2 Folder...</button>
+        <button id="btn-banner-clear-mlv2" class="btn btn-secondary" type="button">Use bundled/official build</button>
       </div>
     `;
     banner.classList.remove("hidden");
     document.getElementById("btn-banner-download-release")?.addEventListener("click", handlePrepareTools);
     document.getElementById("btn-banner-pick-mlv2")?.addEventListener("click", handlePickMlv2Folder);
+    document.getElementById("btn-banner-clear-mlv2")?.addEventListener("click", handleClearMlv2Folder);
   }
 
   function renderRuntimeMods() {
@@ -803,6 +818,7 @@
     renderActionBar();
     renderToolsPanel();
     renderReceipts();
+    renderWizard();
   }
 
   // ---- Modals & Live Progress ----
@@ -820,6 +836,10 @@
       ["verify", "Verify local mods and checksums"],
       ...(plan.tweak_changes?.length ? [["tweaks", "Apply permanent PMCA tweaks & verify read-back"]] : []),
       ...(plan.needs_debugger_bootstrap ? [["bootstrap", "Bootstrap native USB debugger (/setting)"]] : []),
+      ...(plan.needs_jiritsu_ram_install ? [
+        ["jiritsu_package", "Package slim MLV2.TAR for RAM launch"],
+        ["jiritsu_ram", "Upload Mod Loader v2 over Senser/Jiritsu to camera RAM"],
+      ] : []),
       ...(plan.needs_runtime_sync ? [["mlv2_sync", "Install Mod Loader v2 & sync runtime .mod files"]] : []),
       ["receipt", "Save verification receipt"],
     ];
@@ -1120,7 +1140,8 @@
         }
         renderAll();
         if (ev.toolchain?.mlv2?.available) {
-          toast("Official MLv2 (mlv2-layout-build-5), Arrivederci v5, PMCA, and debugger binaries ready.", "ok");
+          const releaseTag = mlv2ReleaseTag(ev.toolchain) || "latest";
+          toast(`Official MLv2 (${releaseTag}), Arrivederci v5, PMCA, and debugger binaries ready.`, "ok");
         } else {
           toast("PMCA and shared tools ready; select or build Mod Loader v2 for the active target.", "warn");
         }
@@ -1156,6 +1177,35 @@
           return;
         }
       }
+      toast(err.message, "err");
+    }
+  }
+
+  function mlv2SourceLabel(mlv2) {
+    switch (mlv2?.source) {
+      case "bundled":
+        return "the bundled build";
+      case "release":
+        return "the official release build";
+      case "artifacts":
+        return "a local artifacts build";
+      default:
+        return `the ${mlv2?.source || "fallback"} build`;
+    }
+  }
+
+  async function handleClearMlv2Folder() {
+    try {
+      const res = await apiCall("clear_mlv2_folder");
+      state.toolchain = res.toolchain;
+      renderAll();
+      const mlv2 = res.toolchain?.mlv2;
+      if (mlv2 && mlv2.available) {
+        toast(`Mod Loader v2 folder override cleared; using ${mlv2SourceLabel(mlv2)}.`, "ok");
+      } else {
+        toast("Mod Loader v2 folder override cleared; no verified build is available for this target.", "warn");
+      }
+    } catch (err) {
       toast(err.message, "err");
     }
   }
@@ -1419,6 +1469,7 @@
     document.getElementById("btn-prepare-tools").addEventListener("click", handlePrepareTools);
 
     document.getElementById("btn-pick-mlv2").addEventListener("click", handlePickMlv2Folder);
+    document.getElementById("btn-clear-mlv2").addEventListener("click", handleClearMlv2Folder);
     document.getElementById("btn-usb-driver").addEventListener("click", openDriverModal);
     document.getElementById("btn-driver-refresh").addEventListener("click", refreshDriverStatus);
     document.getElementById("btn-driver-preinstall").addEventListener("click", () => handleInstallDriver(0x0336));
@@ -1515,6 +1566,7 @@
       title: "Recommended + unlimited recording",
       badge: "Permanent, undoable",
       describe: (c) => `Everything in Recommended, plus removing the video recording time limit. Saved in the camera; "Restore camera to stock" undoes it.`,
+      available: () => isPmcaSupported(),
       tweaks: { recLimit: true },
     },
   };
@@ -1523,8 +1575,14 @@
     return (catalog.runtime_mods || []).filter((m) => m.status === "verified" && m.default_enabled && m.available);
   }
 
+  function resolvePreset(key) {
+    const preset = PRESETS[key];
+    if (!preset || (preset.available && !preset.available(state.catalog))) return PRESETS.ram;
+    return preset;
+  }
+
   function applyPreset(key) {
-    const preset = PRESETS[key] || PRESETS.ram;
+    const preset = resolvePreset(key);
     const selected = new Set((preset.selectMods ? preset.selectMods(state.catalog) : presetMods(state.catalog)).map((m) => m.id));
     for (const mod of state.catalog.runtime_mods || []) {
       state.runtimeSelection[mod.id] = selected.has(mod.id);
@@ -1573,7 +1631,7 @@
 
   function describeCamera(cam, switched) {
     const st = cam?.state || "offline";
-    if (st === "msc_verified" || st === "msc_sd_boot" || st === "debugger_ready") {
+    if (st === "msc_verified" || st === "msc_sd_boot" || st === "msc_jiritsu_ram" || st === "debugger_ready") {
       const who = cam.practice ? "the practice camera" : (cam.model_name || "your Sony camera");
       return { ready: true, text: `\u2714 Found ${who}${cam.firmware_version && !cam.practice ? ` (firmware ${cam.firmware_version})` : ""}. Go to step 2.` };
     }
