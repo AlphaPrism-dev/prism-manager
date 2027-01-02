@@ -139,11 +139,15 @@ def load_settings(data_dir: Path) -> dict:
 
 
 def save_settings(data_dir: Path, updates: dict) -> dict:
-    """Persist settings updates atomically."""
+    """Persist settings updates atomically; a ``None`` value removes that key."""
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
     current = load_settings(data_dir)
-    current.update(updates)
+    for key, value in updates.items():
+        if value is None:
+            current.pop(key, None)
+        else:
+            current[key] = value
     settings_path = data_dir / "settings.json"
     tmp_path = data_dir / "settings.json.tmp"
     tmp_path.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
