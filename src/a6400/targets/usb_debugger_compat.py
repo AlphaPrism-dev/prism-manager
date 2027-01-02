@@ -11,12 +11,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 from pathlib import Path
+import struct
 from typing import Mapping
 
 from tools.research.elf_metadata_identity import (
     compare_metadata_only,
     normalize_elf_metadata,
 )
+
+try:
+    from elftools.common.exceptions import ELFError as _ELFError
+except ImportError:
+    _ELF_PARSE_ERRORS: tuple[type[BaseException], ...] = (ValueError, EOFError, struct.error, OSError)
+else:
+    _ELF_PARSE_ERRORS = (_ELFError, ValueError, EOFError, struct.error, OSError)
 
 # Shared normalized usb_extcmd.ko SHA-256 (after zeroing .note.gnu.build-id and .comment)
 # and byte-identical libusbcmd.so SHA-256 observed across ILCE-6400 (2.00) and ILCE-7C (2.00).
@@ -342,6 +350,19 @@ def load_reference_usb_extcmd(spec: DebuggerTargetSpec, root: Path) -> tuple[Pat
     return None, None
 
 
+def _ko_error_comparison(
+    spec: DebuggerTargetSpec,
+    prefix: str,
+    exc: Exception,
+) -> dict[str, object]:
+    return {
+        "equivalent": False,
+        "normalized_camera_sha256": None,
+        "normalized_expected_sha256": spec.usb_extcmd_normalized_sha256,
+        "reason": f"{prefix} ({type(exc).__name__}: {exc})",
+    }
+
+
 def verify_camera_debugger_compatibility(
     spec: DebuggerTargetSpec,
     actual_ko: bytes,
@@ -360,15 +381,14 @@ def verify_camera_debugger_compatibility(
             ko_comparison = compare_metadata_only(actual_ko, reference_ko)
             ko_norm = ko_comparison.get("normalized_camera_sha256")
             ko_equiv = bool(ko_comparison.get("equivalent"))
+        except _ELF_PARSE_ERRORS as exc:
+            ko_norm = None
+            ko_equiv = False
+            ko_comparison = _ko_error_comparison(spec, "invalid ELF", exc)
         except Exception as exc:
             ko_norm = None
             ko_equiv = False
-            ko_comparison = {
-                "equivalent": False,
-                "normalized_camera_sha256": None,
-                "normalized_expected_sha256": spec.usb_extcmd_normalized_sha256,
-                "reason": f"invalid ELF ({type(exc).__name__}: {exc})",
-            }
+            ko_comparison = _ko_error_comparison(spec, "unexpected metadata verification error", exc)
     else:
         try:
             norm_info = normalize_elf_metadata(actual_ko)
@@ -380,15 +400,14 @@ def verify_camera_debugger_compatibility(
                 "normalized_expected_sha256": spec.usb_extcmd_normalized_sha256,
                 "reason": norm_info.get("reason"),
             }
+        except _ELF_PARSE_ERRORS as exc:
+            ko_norm = None
+            ko_equiv = False
+            ko_comparison = _ko_error_comparison(spec, "invalid ELF", exc)
         except Exception as exc:
             ko_norm = None
             ko_equiv = False
-            ko_comparison = {
-                "equivalent": False,
-                "normalized_camera_sha256": None,
-                "normalized_expected_sha256": spec.usb_extcmd_normalized_sha256,
-                "reason": f"invalid ELF ({type(exc).__name__}: {exc})",
-            }
+            ko_comparison = _ko_error_comparison(spec, "unexpected metadata verification error", exc)
 
     ko_match = (
         len(actual_ko) == spec.usb_extcmd_size

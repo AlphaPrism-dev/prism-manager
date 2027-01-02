@@ -496,7 +496,7 @@ class TestIlce7rm4DebuggerCompat(unittest.TestCase):
         malformed_ko = b"\x7fELF" + b"\x00" * (spec.usb_extcmd_size - 4)
         fake_lib = _make_minimal_arm_elf32(spec.libusbcmd_size)
 
-        # Must fail closed instead of raising ELFError / parser exceptions.
+        # Must fail closed with "invalid ELF" on ELF parser / format errors.
         with mock.patch(
             "src.a6400.targets.usb_debugger_compat.normalize_elf_metadata",
             side_effect=ValueError("Invalid EI_CLASS"),
@@ -505,12 +505,37 @@ class TestIlce7rm4DebuggerCompat(unittest.TestCase):
         self.assertFalse(res["compatible"])
         self.assertFalse(res["usb_extcmd_match"])
         self.assertIn("invalid ELF", str(res["reason"]))
+        self.assertNotIn("unexpected metadata verification error", str(res["reason"]))
 
         if HAS_REAL_PRISM_RESEARCH and importlib.util.find_spec("elftools") is not None:
             res_real = verify_camera_debugger_compatibility(spec, malformed_ko, fake_lib, reference_ko=None)
             self.assertFalse(res_real["compatible"])
             self.assertFalse(res_real["usb_extcmd_match"])
             self.assertIn("invalid ELF", str(res_real["reason"]))
+            self.assertNotIn("unexpected metadata verification error", str(res_real["reason"]))
+
+        # Unexpected runtime/programming errors must still fail closed, but keep a distinct reason.
+        with mock.patch(
+            "src.a6400.targets.usb_debugger_compat.normalize_elf_metadata",
+            side_effect=RuntimeError("sentinel bug"),
+        ):
+            res_bug = verify_camera_debugger_compatibility(spec, malformed_ko, fake_lib, reference_ko=None)
+        self.assertFalse(res_bug["compatible"])
+        self.assertFalse(res_bug["usb_extcmd_match"])
+        self.assertIn("unexpected metadata verification error (RuntimeError: sentinel bug)", str(res_bug["reason"]))
+        self.assertNotIn("invalid ELF", str(res_bug["reason"]))
+
+        with mock.patch(
+            "src.a6400.targets.usb_debugger_compat.compare_metadata_only",
+            side_effect=RuntimeError("ref bug"),
+        ):
+            res_ref_bug = verify_camera_debugger_compatibility(
+                spec, malformed_ko, fake_lib, reference_ko=fake_lib
+            )
+        self.assertFalse(res_ref_bug["compatible"])
+        self.assertFalse(res_ref_bug["usb_extcmd_match"])
+        self.assertIn("unexpected metadata verification error (RuntimeError: ref bug)", str(res_ref_bug["reason"]))
+        self.assertNotIn("invalid ELF", str(res_ref_bug["reason"]))
 
 
 class TestIlce7rm4CameraService(unittest.TestCase):
@@ -773,6 +798,47 @@ class TestIlce7rm4GuiAndUi(unittest.TestCase):
         self.assertIn("ILCE-7RM4 (FW 1.20)", js)
         self.assertIn('cam.state === "msc_jiritsu_ram"', js)
         self.assertIn('st === "msc_jiritsu_ram"', js)
+
+    def test_mod_manager_spec_bundles_ilce_7rm4_mods_mlv2_and_sd_boot(self) -> None:
+        import ast
+
+        spec_path = REPO_ROOT / "tools" / "mod_manager.spec"
+        source = spec_path.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(spec_path))
+
+        target_subs: tuple[str, ...] = ()
+        dest_sub_map: dict[str, str] = {}
+        mlv2_fnames: tuple[str, ...] = ()
+        sd_boot_scripts: tuple[str, ...] = ()
+        mlv2_env_keys: tuple[str, ...] = ()
+
+        for node in ast.walk(tree):
+            if isinstance(node, ast.For) and isinstance(node.target, ast.Name):
+                if node.target.id == "_target_sub" and isinstance(node.iter, ast.Tuple):
+                    target_subs = ast.literal_eval(node.iter)
+                elif node.target.id == "fname" and isinstance(node.iter, ast.Tuple):
+                    vals = ast.literal_eval(node.iter)
+                    if "core.bin" in vals:
+                        mlv2_fnames = vals
+                elif node.target.id == "_sh" and isinstance(node.iter, ast.Tuple):
+                    sd_boot_scripts = ast.literal_eval(node.iter)
+            elif isinstance(node, ast.Assign):
+                for tgt in node.targets:
+                    if isinstance(tgt, ast.Name) and tgt.id == "_dest_sub":
+                        if isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Attribute):
+                            if isinstance(node.value.func.value, ast.Dict):
+                                dest_sub_map = ast.literal_eval(node.value.func.value)
+                    elif isinstance(tgt, ast.Name) and tgt.id == "_mlv2_candidates":
+                        if isinstance(node.value, ast.ListComp):
+                            gen = node.value.generators[0]
+                            if isinstance(gen.iter, ast.Tuple):
+                                mlv2_env_keys = ast.literal_eval(gen.iter)
+
+        self.assertIn("ilce_7rm4", target_subs)
+        self.assertEqual(dest_sub_map.get("ilce_7rm4"), "bundled_tools/mlv2_ilce_7rm4")
+        self.assertIn("libJit.so", mlv2_fnames)
+        self.assertIn("sd_boot_ilce7rm4.sh", sd_boot_scripts)
+        self.assertIn("BIONZX_MLV2_DIR_ILCE7RM4", mlv2_env_keys)
 
 
 class TestCrossRepoIlce7rm4Integration(unittest.TestCase):
