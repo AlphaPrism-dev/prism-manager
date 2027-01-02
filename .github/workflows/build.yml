@@ -1,0 +1,119 @@
+name: Build BIONZ X Mod Manager
+
+# Builds the app on all three systems and runs the frozen app's self-test. Nothing is released or signed.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Build Windows
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: AlphaPrism-dev/prism-mods
+          path: _prism_mods
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Stage official mods
+        shell: pwsh
+        run: if (Test-Path _prism_mods\mods) { Copy-Item -Path _prism_mods\mods -Destination mods -Recurse -Force }
+      - name: Build
+        shell: pwsh
+        run: |
+          .\installer\build_wdi_simple.ps1 -OutDir build\libwdi\out
+          .\scripts\build_mod_manager_exe.ps1 -WdiSimpleDir build\libwdi\out
+      - name: Self-test and window smoke test
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path dist\BionzX-Mod-Manager\BionzX-Mod-Manager.exe).Path
+          $report = Join-Path $env:RUNNER_TEMP "self-test.json"
+          $p = Start-Process -FilePath $exe -ArgumentList @("--self-test", "--self-test-out", "`"$report`"") -Wait -PassThru
+          if (Test-Path $report) { Get-Content $report }
+          if ($p.ExitCode -ne 0) { throw "Frozen self-test failed with exit code $($p.ExitCode)" }
+          $smoke = Join-Path $env:RUNNER_TEMP "smoke-ui.json"
+          $p = Start-Process -FilePath $exe -ArgumentList @("--smoke-ui", "`"$smoke`"") -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "Window smoke test hung" }
+          if (Test-Path $smoke) { Get-Content $smoke }
+          if ($p.ExitCode -ne 0) { throw "Window smoke test failed with exit code $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod-manager-windows
+          path: dist/BionzX-Mod-Manager
+          retention-days: 7
+
+  unix:
+    name: Build ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            app: "dist/BIONZ X Mod Manager.app/Contents/MacOS/BionzX-Mod-Manager"
+          - name: Linux
+            os: ubuntu-22.04
+            app: dist/BionzX-Mod-Manager/BionzX-Mod-Manager
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: AlphaPrism-dev/prism-mods
+          path: _prism_mods
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon-x11-0 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libasound2 libxkbfile1
+      - name: Install Python packages
+        run: |
+          python -m pip install -r requirements-gui.txt
+          if [ "$RUNNER_OS" = Linux ]; then python -m pip install "pywebview[qt]==6.2.1"; fi
+      - name: Build
+        run: |
+          mkdir -p mods && if [ -d _prism_mods/mods ]; then cp -R _prism_mods/mods/. mods/; fi
+          python - <<'PY'
+          import os, subprocess, sys
+          from src.a6400.mod_manager.tools_bundle import ensure_arrivederci_v5, ensure_mlv2_release, ensure_pmca
+          from src.a6400.targets.usb_debugger_compat import get_debugger_target
+          from tools.setup_usb_debugger import ensure_payload_binaries
+
+          env = dict(os.environ, BIONZX_REPO_ROOT=os.getcwd(), BIONZX_PMCA_DIR=str(ensure_pmca()),
+                     BIONZX_MLV2_DIR=str(ensure_mlv2_release()["path"]),
+                     BIONZX_ARRIVEDERCI_PATH=str(ensure_arrivederci_v5()), BIONZX_INCLUDE_DEBUGGER_BIN="1")
+          ensure_payload_binaries(get_debugger_target("ilce_6400"))
+          subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
+                          "tools/mod_manager.spec"], env=env, check=True)
+          PY
+      - name: Self-test
+        env:
+          APP: ${{ matrix.app }}
+          QT_QPA_PLATFORM: ${{ runner.os == 'Linux' && 'offscreen' || '' }}
+        run: |
+          code=0
+          "$APP" --self-test --self-test-out "$RUNNER_TEMP/self-test.json" || code=$?
+          cat "$RUNNER_TEMP/self-test.json" || true
+          exit $code
+      - name: Pack
+        run: tar -czf mod-manager-${{ matrix.name }}.tar.gz -C dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod-manager-${{ matrix.name }}
+          path: mod-manager-${{ matrix.name }}.tar.gz
+          retention-days: 7
