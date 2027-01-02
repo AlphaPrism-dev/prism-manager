@@ -388,12 +388,23 @@ def execute_sd_sync(
     """Apply an SD sync plan atomically under ``<drive>/mods/`` with SHA-256 readback."""
     root = Path(drive_root).resolve()
     mods_dir = _resolve_mods_dir(root)
+    copy_items = [*plan["to_add"], *plan["to_update"]]
+    required_bytes = sum(
+        Path(str(item["source_path"])).stat().st_size for item in copy_items
+    )
+    usage_root = mods_dir if mods_dir.is_dir() else root
+    free_bytes = shutil.disk_usage(usage_root).free
+    if required_bytes > free_bytes:
+        raise RuntimeError(
+            f"Insufficient free space on SD card: required {required_bytes} bytes, "
+            f"{free_bytes} bytes free"
+        )
     mods_dir.mkdir(parents=True, exist_ok=True)
 
     copied: list[dict[str, object]] = []
     removed: list[str] = []
 
-    for item in [*plan["to_add"], *plan["to_update"]]:
+    for item in copy_items:
         fname = validate_mod_filename(str(item["filename"]))
         src = Path(str(item["source_path"]))
         payload = src.read_bytes()
@@ -504,6 +515,12 @@ def export_sd_boot_package(
     dest_tar = (root / "MLV2.TAR").resolve()
     if dest_tar.parent != root:
         raise ValueError("Invalid SD MLV2.TAR path")
+    free_bytes = shutil.disk_usage(root).free
+    if len(tar_bytes) > free_bytes:
+        raise RuntimeError(
+            f"Insufficient free space on SD card for MLV2.TAR: required {len(tar_bytes)} bytes, "
+            f"{free_bytes} bytes free"
+        )
     tmp_tar = root / ".MLV2.TAR.tmp"
     tmp_tar.write_bytes(tar_bytes)
     if _sha256_bytes(tmp_tar.read_bytes()) != expected_sha:
