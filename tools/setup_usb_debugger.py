@@ -164,10 +164,17 @@ def detect_msc_camera() -> dict[str, str]:
         spec = find_debugger_target_by_model(identity['model_name'])
         if spec is not None and spec.bootstrap_mode != 'senser_ff01':
             return identity
-        updater = SonyUpdaterCamera(device)
-        updater.init()
-        firmware_old, _ = updater.getFirmwareVersion()
-        identity['firmware_version'] = str(firmware_old).strip()
+        try:
+            updater = SonyUpdaterCamera(device)
+            updater.init()
+            firmware_old, _ = updater.getFirmwareVersion()
+            identity['firmware_version'] = str(firmware_old).strip()
+        except Exception:
+            if spec is not None:
+                raise
+            # Unregistered bodies may not answer the updater query; keep the model/code
+            # already read so detection still identifies (and refuses) the unknown body.
+            pass
         return identity
 
 
