@@ -1976,6 +1976,24 @@ def custom_mods_dir(data_dir: Path, *, target_id: str = "ilce_6400") -> Path:
     return path
 
 
+def _user_builtin_slot_path(data_dir: Path, target_id: str, filename: str) -> Path:
+    """Return the canonical user-copy path for a built-in mod slot."""
+    slot_dir = (Path(data_dir) / "builtin_mods" / target_id).resolve()
+    return slot_dir / filename
+
+
+def _is_user_builtin_slot(
+    resolved: Path | None,
+    data_dir: Path,
+    target_id: str,
+    filename: str,
+) -> bool:
+    """Return True only when ``resolved`` is the user copy for that built-in slot."""
+    if resolved is None:
+        return False
+    return Path(resolved).resolve() == _user_builtin_slot_path(data_dir, target_id, filename)
+
+
 def _resolve_mod_candidate(
     spec: BuiltinModSpec,
     base_root: Path,
@@ -2050,6 +2068,9 @@ def import_custom_mod_bytes(
         entry = _custom_entry(dest, info)
         entry["id"] = matching_spec.id
         entry["builtin"] = True
+        entry["removable"] = _is_user_builtin_slot(
+            dest.resolve(), data_dir, target_id, matching_spec.filename
+        )
         return entry
 
     dest_dir = custom_mods_dir(data_dir, target_id=target_id)
@@ -2075,13 +2096,30 @@ def import_custom_mod(
 
 
 def remove_custom_mod(mod_id: str, data_dir: Path, *, target_id: str = "ilce_6400") -> bool:
-    """Delete a user-imported custom `.mod` file by its catalog ID."""
-    if not mod_id.startswith("custom:"):
-        raise ValueError("Only custom mods can be removed")
-    filename = validate_mod_filename(mod_id.split(":", 1)[1])
-    target = custom_mods_dir(data_dir, target_id=target_id) / filename
+    """Delete a user-imported `.mod` file by its catalog ID.
+
+    ``custom:<filename>`` removes a regular custom mod. A built-in ID removes only
+    a user-supplied copy stored under ``data_dir/builtin_mods/<target_id>/``; bundled
+    built-ins and unknown or cross-target IDs are rejected.
+    """
+    if mod_id.startswith("custom:"):
+        filename = validate_mod_filename(mod_id.split(":", 1)[1])
+        target = custom_mods_dir(data_dir, target_id=target_id) / filename
+        if not target.is_file():
+            return False
+        target.unlink()
+        return True
+
+    if target_id not in SUPPORTED_CATALOG_TARGETS:
+        raise ValueError(f"Unsupported catalog target_id: {target_id!r}")
+    spec = next((s for s in _specs_for_target(target_id) if s.id == mod_id), None)
+    if spec is None:
+        raise ValueError(
+            "Only custom mods or user-imported built-in slot mods can be removed"
+        )
+    target = _user_builtin_slot_path(data_dir, target_id, spec.filename)
     if not target.is_file():
-        return False
+        raise ValueError(f"Built-in mod {mod_id!r} has no user-imported copy to remove")
     target.unlink()
     return True
 
@@ -2142,6 +2180,7 @@ def build_catalog(
             resolved = _resolve_mod_candidate(spec, base_root, b_root, d_dir=d_dir, target_id=target_id)
         smod_dict = None
         available = resolved is not None
+        removable = _is_user_builtin_slot(resolved, d_dir, target_id, spec.filename)
         unavailable_reason = None if available else (
             spec.unavailable_reason or f"Missing {spec.filename}"
         )
@@ -2184,6 +2223,7 @@ def build_catalog(
                 "category": "runtime_mod",
                 "persistence": "ram_only",
                 "builtin": True,
+                "removable": removable,
                 "title": title,
                 "filename": spec.filename,
                 "summary": summary,
