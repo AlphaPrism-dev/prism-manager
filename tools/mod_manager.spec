@@ -180,7 +180,13 @@ for _mlv2_dir in _mlv2_candidates:
     _companion_libjit = _mlv2_dir / "companion" / "libJit.so"
     if _companion_libjit.is_file():
         datas.append((str(_companion_libjit), f"{_dest_sub}/companion"))
-    for _sh in ("sd_boot.sh", "sd_boot_ilce6400a.sh", "sd_boot_ilce7rm4.sh"):
+    for _sh in (
+        "sd_boot_ilce6400.sh",
+        "sd_boot_ilce6400a.sh",
+        "sd_boot_ilce7m3.sh",
+        "sd_boot_ilce7rm4.sh",
+        "sd_boot_ilce7rm4a.sh",
+    ):
         _sh_path = ROOT / "tools" / "native_camera" / "mlv2" / _sh
         if _sh_path.is_file():
             datas.append((str(_sh_path), "tools/native_camera/mlv2"))

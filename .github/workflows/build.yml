@@ -36,34 +36,14 @@ jobs:
         with:
           repository: AlphaPrism-dev/prism-mods
           path: _prism_mods
-      - uses: actions/checkout@v7.0.1
-        with:
-          repository: AlphaPrism-dev/prism-research
-          path: _prism_research
-          sparse-checkout: |
-            src
-            tools
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
-      # shortcut: main imports modules that only exist in prism-research (the tests put both on PYTHONPATH);
-      # delete this once the repository carries them itself.
-      - name: Fill in modules missing from this repository (existing files win)
+      - name: Stage official mods
         shell: bash
         run: |
-          python - <<'PY'
-          import os, shutil
-          def missing_only(a, b):
-              if not os.path.exists(b):
-                  shutil.copy2(a, b)
-          for d in ("src", "tools"):
-              shutil.copytree("_prism_research/" + d, d, dirs_exist_ok=True, copy_function=missing_only)
-          if not os.path.exists("project_paths.py"):
-              shutil.copy2("_prism_research/project_paths.py", ".")
-          os.makedirs("mods", exist_ok=True)
-          if os.path.isdir("_prism_mods/mods"):
-              shutil.copytree("_prism_mods/mods", "mods", dirs_exist_ok=True)
-          PY
+          mkdir -p mods
+          if [ -d _prism_mods/mods ]; then cp -R _prism_mods/mods/. mods/; fi
       - name: Install system libraries
         if: runner.os == 'Linux'
         run: |
