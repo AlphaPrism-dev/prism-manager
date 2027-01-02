@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import re
 import struct
 import sys
 import tarfile
@@ -418,7 +419,7 @@ class TestIlce7rm4DebuggerCompat(unittest.TestCase):
         self.assertEqual(Path(usb_debugger_compat.__file__).resolve(), expected)
 
     @unittest.skipUnless(
-        HAS_REAL_PRISM_RESEARCH,
+        importlib.util.find_spec("src.a6400.targets.profile") is not None,
         "prism-research companion repository not on PYTHONPATH",
     )
     def test_targets_package_preserves_prism_research_exports(self) -> None:
@@ -838,6 +839,11 @@ class TestIlce7rm4GuiAndUi(unittest.TestCase):
         self.assertEqual(dest_sub_map.get("ilce_7rm4"), "bundled_tools/mlv2_ilce_7rm4")
         self.assertIn("libJit.so", mlv2_fnames)
         self.assertIn("sd_boot_ilce7rm4.sh", sd_boot_scripts)
+        packager = (REPO_ROOT / "tools/research/package_mlv2_sd.py").read_text(encoding="utf-8")
+        needed = set(re.findall(r"tools/native_camera/mlv2/(sd_boot_\w+\.sh)", packager))
+        self.assertEqual(needed, set(sd_boot_scripts))
+        for name in needed:
+            self.assertTrue((REPO_ROOT / "tools/native_camera/mlv2" / name).is_file(), name)
         self.assertIn("BIONZX_MLV2_DIR_ILCE7RM4", mlv2_env_keys)
 
 
