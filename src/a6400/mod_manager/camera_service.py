@@ -1574,7 +1574,11 @@ class CameraService:
         if spec is not None and spec.bootstrap_mode != "senser_ff01":
             raise RuntimeError(f"{spec.model_name} does not use Senser FileControl.")
 
-        payload_root = resolve_debugger_payload_root(root=self.root, data_dir=self.data_dir)
+        payload_root = resolve_debugger_payload_root(
+            root=self.root,
+            data_dir=self.data_dir,
+            target_id=spec.target_id if spec is not None else "ilce_6400",
+        )
         outcome: dict[str, object] = {}
 
         def _on_senser(cam: Any) -> None:
