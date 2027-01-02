@@ -33,7 +33,8 @@ jobs:
       # shortcut: main imports modules that only exist in prism-research (the tests put both on PYTHONPATH);
       # delete this once the repository carries them itself.
       - name: Fill in modules missing from this repository (existing files win)
-        run: python -c "import os,shutil; [shutil.copytree('_prism_research/'+d, d, dirs_exist_ok=True, copy_function=lambda a,b: os.path.exists(b) or shutil.copy2(a,b)) for d in ('src','tools')]"
+        run: |
+          python -c "import os,shutil; [shutil.copytree('_prism_research/'+d, d, dirs_exist_ok=True, copy_function=lambda a,b: os.path.exists(b) or shutil.copy2(a,b)) for d in ('src','tools')]"
       - name: Stage official mods
         shell: pwsh
         run: if (Test-Path _prism_mods\mods) { Copy-Item -Path _prism_mods\mods -Destination mods -Recurse -Force }
@@ -91,7 +92,8 @@ jobs:
       # shortcut: main imports modules that only exist in prism-research (the tests put both on PYTHONPATH);
       # delete this once the repository carries them itself.
       - name: Fill in modules missing from this repository (existing files win)
-        run: python -c "import os,shutil; [shutil.copytree('_prism_research/'+d, d, dirs_exist_ok=True, copy_function=lambda a,b: os.path.exists(b) or shutil.copy2(a,b)) for d in ('src','tools')]"
+        run: |
+          python -c "import os,shutil; [shutil.copytree('_prism_research/'+d, d, dirs_exist_ok=True, copy_function=lambda a,b: os.path.exists(b) or shutil.copy2(a,b)) for d in ('src','tools')]"
       - name: Install system libraries
         if: runner.os == 'Linux'
         run: |
