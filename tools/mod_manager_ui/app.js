@@ -278,16 +278,24 @@
     return isOfflineBuild() ? "Missing or damaged in this install. Reinstall the Mod Manager." : onlineHint;
   }
 
+  // Reads the toolchain's official download release tag (not the active build's tag).
+  function mlv2ReleaseTag(toolchain = state.toolchain) {
+    return toolchain?.mlv2?.official_release_tag || null;
+  }
+
   function renderMlv2Banner() {
     const banner = document.getElementById("mlv2-banner");
     const mlv2 = state.toolchain?.mlv2;
     const cam = state.camera;
     if (mlv2 && mlv2.available && cam && cam.connected && cam.needs_core_upgrade) {
       const loaderLabel = cam.loader_label || "pre-TGT1 Mod Loader v2";
+      const releaseLabel = mlv2.is_official_release && mlv2.release_tag
+        ? `the TGT1-capable ${mlv2.release_tag}`
+        : "the selected TGT1-capable Mod Loader v2 build";
       banner.innerHTML = `
         <div>
           <strong>Camera Mod Loader v2 update recommended:</strong>
-          <span>Camera is running <code>${esc(loaderLabel)}</code>. Sync / Install will upgrade <code>core.bin</code> to TGT1-capable build-6 before staging mods.</span>
+          <span>Camera is running <code>${esc(loaderLabel)}</code>. Sync / Install will upgrade <code>core.bin</code> to ${esc(releaseLabel)} before staging mods.</span>
         </div>
       `;
       banner.classList.remove("hidden");
@@ -311,7 +319,7 @@
       ? "Build Mod Loader v2 with --target ilce_7m3 or select your local ILCE-7M3 (FW 4.04) build folder."
       : targetId === "zv_e10"
       ? "Build Mod Loader v2 with --target zve10 or select your local ZV-E10 (FW 2.02 / 2.03) build folder."
-      : missingToolHint("Download the official mlv2-layout-build-5 release or select a local build folder.");
+      : missingToolHint(`Download the official ${mlv2ReleaseTag() || "Mod Loader v2"} release or select a local build folder.`);
     banner.innerHTML = `
       <div>
         <strong>Mod Loader v2 build not found:</strong>
@@ -1120,7 +1128,8 @@
         }
         renderAll();
         if (ev.toolchain?.mlv2?.available) {
-          toast("Official MLv2 (mlv2-layout-build-5), Arrivederci v5, PMCA, and debugger binaries ready.", "ok");
+          const releaseTag = mlv2ReleaseTag(ev.toolchain) || "latest";
+          toast(`Official MLv2 (${releaseTag}), Arrivederci v5, PMCA, and debugger binaries ready.`, "ok");
         } else {
           toast("PMCA and shared tools ready; select or build Mod Loader v2 for the active target.", "warn");
         }
