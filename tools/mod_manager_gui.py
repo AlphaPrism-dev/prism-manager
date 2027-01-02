@@ -1079,15 +1079,19 @@ def launch_desktop(
         raise DesktopUnavailable(str(exc)) from exc
 
     index_url = (UI_DIR / "index.html").resolve().as_uri()
-    window = webview_module.create_window(
-        "Sony BIONZ X Mod Manager",
-        url=index_url,
-        js_api=api,
-        width=1140,
-        height=780,
-        min_size=(940, 640),
-        background_color="#0B0D12",
-    )
+    try:
+        window = webview_module.create_window(
+            "Sony BIONZ X Mod Manager",
+            url=index_url,
+            js_api=api,
+            width=1140,
+            height=780,
+            min_size=(940, 640),
+            background_color="#0B0D12",
+        )
+    except Exception as exc:
+        # Keep the API alive: main() reuses it for the browser fallback.
+        raise DesktopUnavailable(f"{type(exc).__name__}: {exc}") from exc
     api.attach_window(window)
     result: dict[str, Any] = {"loaded": False, "runtime": prepared["report"]}
 
