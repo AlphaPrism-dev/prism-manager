@@ -113,6 +113,15 @@ TARGET_MLV2_LAYOUTS: dict[str, dict[str, Any]] = {
             "open_item": (0x15E4892C, 12),
         },
     },
+    "ilce_7rm4": {
+        "ref_view_base": REF_VIEW_BASE,
+        "ref_testcmd_base": REF_TESTCMD_BASE,
+        "hooks": {
+            "set_root": (REF_VIEW_BASE + 0x6D7AB4, 16),
+            "refresh": (REF_VIEW_BASE + 0x6D7EF8, 16),
+            "open_item": (REF_VIEW_BASE + 0x6D84BC, 12),
+        },
+    },
     "ilce_7rm4a": {
         "ref_view_base": REF_VIEW_BASE,
         "ref_testcmd_base": REF_TESTCMD_BASE,
@@ -141,6 +150,8 @@ def _resolve_jiritsu_libjit(root: Path, mlv2_dir: Path, target_id: str) -> Path 
         candidates.append(root / "artifacts" / "tests" / "mlv2-ilce7m3-ram-usb" / "libJit.so")
     elif target_id == "ilce_7c_203":
         candidates.append(root / "artifacts" / "tests" / "mlv2-a7c203-ram-usb" / "libJit.so")
+    elif target_id == "ilce_7rm4":
+        candidates.append(root / "artifacts" / "tests" / "mlv2-ilce7rm4-ram-usb" / "libJit.so")
     for cand in candidates:
         if cand.is_file():
             return cand
@@ -280,6 +291,7 @@ def _unique_receipt_path(receipts_dir: Path, prefix: str) -> Path:
 _SUBBUILD_BY_VERSION_TXT: dict[str, tuple[str, str, str]] = {
     "38111_03.2019052701": ("8.2.5.7", "ILCE-6400 FW 2.00 · 8.2.5.7 (Retail)", "ilce_6400_8257"),
     "38111_06.2021081003": ("8.2.6.0", "ILCE-6400 FW 2.00 · 8.2.6.0", "ilce_6400"),
+    "39110_04.2020071501": ("1.20", "ILCE-7RM4 FW 1.20", "ilce_7rm4"),
 }
 
 _SUBBUILD_BY_ORIL: dict[int, tuple[str, str, str]] = {
@@ -288,6 +300,7 @@ _SUBBUILD_BY_ORIL: dict[int, tuple[str, str, str]] = {
     0x644F5B80: ("1.01", "ILCE-6400A FW 1.01", "ilce_6400a"),
     0x64588400: ("2.03", "ILCE-7C FW 2.03", "ilce_7c_203"),
     0x64696C80: ("4.04", "ILCE-7M3 FW 4.04", "ilce_7m3"),
+    0x6458D180: ("1.20", "ILCE-7RM4 FW 1.20", "ilce_7rm4"),
     0x645B1A00: ("1.13", "ILCE-7RM4A FW 1.13", "ilce_7rm4a"),
     0x64560700: ("2.02", "ZV-E10 FW 2.02/2.03", "zv_e10"),
 }

@@ -11,12 +11,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 from pathlib import Path
+import struct
 from typing import Mapping
 
 from tools.research.elf_metadata_identity import (
     compare_metadata_only,
     normalize_elf_metadata,
 )
+
+try:
+    from elftools.common.exceptions import ELFError as _ELFError
+except ImportError:
+    _ELF_PARSE_ERRORS: tuple[type[BaseException], ...] = (ValueError, EOFError, struct.error, OSError)
+else:
+    _ELF_PARSE_ERRORS = (_ELFError, ValueError, EOFError, struct.error, OSError)
 
 # Shared normalized usb_extcmd.ko SHA-256 (after zeroing .note.gnu.build-id and .comment)
 # and byte-identical libusbcmd.so SHA-256 observed across ILCE-6400 (2.00) and ILCE-7C (2.00).
@@ -198,6 +206,27 @@ USB_DEBUGGER_TARGETS: Mapping[str, DebuggerTargetSpec] = {
             "volatile libJit.so RAM launch + SD-boot (MLV2.TAR, MLV2_TARGET=ilce_7m3) are used for runtime mods."
         ),
     ),
+    "ilce_7rm4": DebuggerTargetSpec(
+        target_id="ilce_7rm4",
+        model_name="ILCE-7RM4",
+        firmware_versions=("1.20",),
+        qualification="reference",
+        usb_extcmd_size=14796,
+        usb_extcmd_normalized_sha256="unverified",
+        usb_extcmd_exact_sha256s=(),
+        usb_extcmd_reference_paths=(),
+        libusbcmd_size=15996,
+        libusbcmd_sha256="unverified",
+        bootstrap_mode="jiritsu_ram_only",
+        notes=(
+            "ILCE-7RM4 (FW 1.20, build 39110_04.2020071501) reference profile. "
+            "No Senser FileControl debugger installer is qualified (digests intentionally unverified, fail-closed); "
+            "volatile Jiritsu SET_FILE2 -> dlopen libJit.so USB-chunk RAM launch + Mod Loader v2 "
+            "(MLV2_TARGET=ilce_7rm4) are used for runtime mods. Manager end-to-end RAM route requires "
+            "companion AlphaPrism-dev/prism-research#1725 (JIRITSU_RAM_TARGETS + package_mlv2_sd; "
+            "physical hardware verification note: docs/evidence/external-ilce7rm4-120-jiritsu-ram/README.md)."
+        ),
+    ),
     "ilce_6400a": DebuggerTargetSpec(
         target_id="ilce_6400a",
         model_name="ILCE-6400A",
@@ -280,6 +309,8 @@ def get_debugger_target(target_id: str) -> DebuggerTargetSpec:
         key = "ilce_7c_203"
     elif key in ("a7m3", "a7iii"):
         key = "ilce_7m3"
+    elif key in ("a7rm4", "a7r4", "ilce_7rm4_120"):
+        key = "ilce_7rm4"
     if key not in USB_DEBUGGER_TARGETS:
         known = ", ".join(list_debugger_targets())
         raise KeyError(
@@ -319,6 +350,19 @@ def load_reference_usb_extcmd(spec: DebuggerTargetSpec, root: Path) -> tuple[Pat
     return None, None
 
 
+def _ko_error_comparison(
+    spec: DebuggerTargetSpec,
+    prefix: str,
+    exc: Exception,
+) -> dict[str, object]:
+    return {
+        "equivalent": False,
+        "normalized_camera_sha256": None,
+        "normalized_expected_sha256": spec.usb_extcmd_normalized_sha256,
+        "reason": f"{prefix} ({type(exc).__name__}: {exc})",
+    }
+
+
 def verify_camera_debugger_compatibility(
     spec: DebuggerTargetSpec,
     actual_ko: bytes,
@@ -333,19 +377,37 @@ def verify_camera_debugger_compatibility(
     lib_match = (len(actual_lib), actual_lib_sha) in accepted_libs
 
     if reference_ko is not None:
-        ko_comparison = compare_metadata_only(actual_ko, reference_ko)
-        ko_norm = ko_comparison.get("normalized_camera_sha256")
-        ko_equiv = bool(ko_comparison.get("equivalent"))
+        try:
+            ko_comparison = compare_metadata_only(actual_ko, reference_ko)
+            ko_norm = ko_comparison.get("normalized_camera_sha256")
+            ko_equiv = bool(ko_comparison.get("equivalent"))
+        except _ELF_PARSE_ERRORS as exc:
+            ko_norm = None
+            ko_equiv = False
+            ko_comparison = _ko_error_comparison(spec, "invalid ELF", exc)
+        except Exception as exc:
+            ko_norm = None
+            ko_equiv = False
+            ko_comparison = _ko_error_comparison(spec, "unexpected metadata verification error", exc)
     else:
-        norm_info = normalize_elf_metadata(actual_ko)
-        ko_norm = norm_info.get("normalized_sha256")
-        ko_equiv = bool(norm_info.get("valid")) and ko_norm == spec.usb_extcmd_normalized_sha256
-        ko_comparison = {
-            "equivalent": ko_equiv,
-            "normalized_camera_sha256": ko_norm,
-            "normalized_expected_sha256": spec.usb_extcmd_normalized_sha256,
-            "reason": norm_info.get("reason"),
-        }
+        try:
+            norm_info = normalize_elf_metadata(actual_ko)
+            ko_norm = norm_info.get("normalized_sha256")
+            ko_equiv = bool(norm_info.get("valid")) and ko_norm == spec.usb_extcmd_normalized_sha256
+            ko_comparison = {
+                "equivalent": ko_equiv,
+                "normalized_camera_sha256": ko_norm,
+                "normalized_expected_sha256": spec.usb_extcmd_normalized_sha256,
+                "reason": norm_info.get("reason"),
+            }
+        except _ELF_PARSE_ERRORS as exc:
+            ko_norm = None
+            ko_equiv = False
+            ko_comparison = _ko_error_comparison(spec, "invalid ELF", exc)
+        except Exception as exc:
+            ko_norm = None
+            ko_equiv = False
+            ko_comparison = _ko_error_comparison(spec, "unexpected metadata verification error", exc)
 
     ko_match = (
         len(actual_ko) == spec.usb_extcmd_size

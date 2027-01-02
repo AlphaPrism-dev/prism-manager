@@ -320,6 +320,8 @@
       ? "Build Mod Loader v2 with --target a7c_203 or select your local ILCE-7C (FW 2.03) build folder."
       : targetId === "ilce_7m3"
       ? "Build Mod Loader v2 with --target ilce_7m3 or select your local ILCE-7M3 (FW 4.04) build folder."
+      : targetId === "ilce_7rm4"
+      ? "Build Mod Loader v2 with --target ilce_7rm4 or select your local ILCE-7RM4 (FW 1.20) build folder."
       : targetId === "zv_e10"
       ? "Build Mod Loader v2 with --target zve10 or select your local ZV-E10 (FW 2.02 / 2.03) build folder."
       : missingToolHint(`Download the official ${mlv2ReleaseTag() || "Mod Loader v2"} release or select a local build folder.`);

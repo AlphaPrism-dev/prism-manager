@@ -55,7 +55,7 @@ for optional_mod in (
     if optional_mod.is_file():
         datas.append((str(optional_mod), "bundled_mods"))
 
-for _target_sub in ("ilce_6400_8257", "ilce_6400a", "ilce_6100", "ilce_7c_203", "ilce_7m3", "zv_e10_202"):
+for _target_sub in ("ilce_6400_8257", "ilce_6400a", "ilce_6100", "ilce_7c_203", "ilce_7m3", "ilce_7rm4", "zv_e10_202"):
     _target_mods_dir = ROOT / "mods" / _target_sub
     if _target_mods_dir.is_dir():
         for mod_file in sorted(_target_mods_dir.glob("*.mod")):
@@ -148,7 +148,13 @@ from src.a6400.mod_manager.tools_bundle import validate_mlv2_build as _validate_
 
 _mlv2_candidates = [
     Path(os.environ[k]).resolve()
-    for k in ("BIONZX_MLV2_DIR", "BIONZX_MLV2_DIR_A6400A", "BIONZX_MLV2_DIR_A6100", "BIONZX_MLV2_DIR_ZVE10")
+    for k in (
+        "BIONZX_MLV2_DIR",
+        "BIONZX_MLV2_DIR_A6400A",
+        "BIONZX_MLV2_DIR_A6100",
+        "BIONZX_MLV2_DIR_ILCE7RM4",
+        "BIONZX_MLV2_DIR_ZVE10",
+    )
     if os.environ.get(k)
 ]
 _bundled_zve10_mlv2 = ROOT / "bundled_tools" / "mlv2_zv_e10"
@@ -161,13 +167,20 @@ for _mlv2_dir in _mlv2_candidates:
     _dest_sub = {
         "ilce_6400a": "bundled_tools/mlv2_ilce_6400a",
         "ilce_6100": "bundled_tools/mlv2_ilce_6100",
+        "ilce_7c": "bundled_tools/mlv2_ilce_7c",
+        "ilce_7c_203": "bundled_tools/mlv2_ilce_7c_203",
+        "ilce_7m3": "bundled_tools/mlv2_ilce_7m3",
+        "ilce_7rm4": "bundled_tools/mlv2_ilce_7rm4",
         "zv_e10": "bundled_tools/mlv2_zv_e10",
     }.get(_tid, "bundled_tools/mlv2")
-    for fname in ("core.bin", "mlv2.req", "mlv2_guard_arm", "build.json", "shim.bin"):
+    for fname in ("core.bin", "mlv2.req", "mlv2_guard_arm", "build.json", "shim.bin", "libJit.so"):
         candidate = _mlv2_dir / fname
         if candidate.is_file():
             datas.append((str(candidate), _dest_sub))
-    for _sh in ("sd_boot.sh", "sd_boot_ilce6400a.sh"):
+    _companion_libjit = _mlv2_dir / "companion" / "libJit.so"
+    if _companion_libjit.is_file():
+        datas.append((str(_companion_libjit), f"{_dest_sub}/companion"))
+    for _sh in ("sd_boot.sh", "sd_boot_ilce6400a.sh", "sd_boot_ilce7rm4.sh"):
         _sh_path = ROOT / "tools" / "native_camera" / "mlv2" / _sh
         if _sh_path.is_file():
             datas.append((str(_sh_path), "tools/native_camera/mlv2"))
