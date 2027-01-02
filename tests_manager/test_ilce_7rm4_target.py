@@ -76,10 +76,10 @@ def _ensure_external_research_deps() -> bool:
 
     if "tools.research.jiritsu_ram_install" not in sys.modules:
         mod = types.ModuleType("tools.research.jiritsu_ram_install")
+        # Mirror current prism-research main (pre-#1725) rather than faking ilce_7rm4 readiness.
         mod.JIRITSU_RAM_TARGETS = {  # type: ignore[attr-defined]
             "ilce_7c_203": object(),
             "ilce_7m3": object(),
-            "ilce_7rm4": object(),
             "ilce_7rm4a": object(),
         }
         sys.modules["tools.research.jiritsu_ram_install"] = mod
@@ -87,31 +87,8 @@ def _ensure_external_research_deps() -> bool:
     if "tools.research.package_mlv2_sd" not in sys.modules:
         mod = types.ModuleType("tools.research.package_mlv2_sd")
 
-        def _stub_build_mlv2_sd_package(
-            build_dir: Path,
-            *,
-            target: str = "ilce_6100",
-            card_out: Path,
-            script_out: Path,
-            mods: list[Path] | None = None,
-            slim: bool = False,
-        ) -> dict[str, object]:
-            del script_out, slim
-            card_out.mkdir(parents=True, exist_ok=True)
-            tar_path = card_out / "MLV2.TAR"
-            with tarfile.open(tar_path, "w") as tf:
-                tf.add(build_dir / "core.bin", arcname="core.bin")
-                tf.add(build_dir / "mlv2_guard_arm", arcname="guard")
-                tf.add(build_dir / "mlv2.req", arcname="mlv2.req")
-                for mod_path in mods or []:
-                    tf.add(mod_path, arcname=mod_path.name)
-            raw = tar_path.read_bytes()
-            return {
-                "target": target,
-                "tar_path": str(tar_path),
-                "tar_bytes": len(raw),
-                "tar_sha256": hashlib.sha256(raw).hexdigest(),
-            }
+        def _stub_build_mlv2_sd_package(*args, **kwargs):
+            raise ValueError("Unsupported SD package target (companion prism-research#1725 not present)")
 
         mod.build_mlv2_sd_package = _stub_build_mlv2_sd_package  # type: ignore[attr-defined]
         sys.modules["tools.research.package_mlv2_sd"] = mod
@@ -121,6 +98,7 @@ def _ensure_external_research_deps() -> bool:
 
 HAS_REAL_PRISM_RESEARCH = _ensure_external_research_deps()
 
+from src.a6400.mod_manager import camera_service  # noqa: E402
 from src.a6400.mod_manager.camera_service import (  # noqa: E402
     REF_TESTCMD_BASE,
     REF_VIEW_BASE,
@@ -130,6 +108,10 @@ from src.a6400.mod_manager.camera_service import (  # noqa: E402
     _SUBBUILD_BY_VERSION_TXT,
     _resolve_jiritsu_libjit,
     classify_camera_subbuild,
+)
+
+HAS_COMPANION_PRISM_RESEARCH_1725 = HAS_REAL_PRISM_RESEARCH and (
+    "ilce_7rm4" in camera_service.JIRITSU_RAM_TARGETS
 )
 from src.a6400.mod_manager.catalog import (  # noqa: E402
     BUILTIN_RUNTIME_MODS_ILCE7RM4,
@@ -333,13 +315,18 @@ class TestIlce7rm4Catalog(unittest.TestCase):
             flat_a6400.mkdir(parents=True)
             (flat_a6400 / "MenuTouchFull.mod").write_bytes(_make_synthetic_smod_v2("MenuTouchFull"))
 
+            flat_ws = tmp_path / "mods" / "wifisync"
+            flat_ws.mkdir(parents=True)
+            (flat_ws / "WiFiSync.mod").write_bytes(_make_synthetic_smod_v2("WiFiSync"))
+
             cat = build_catalog(root=tmp_path, data_dir=tmp_path / "data", bundle_dir=tmp_path, target_id="ilce_7rm4")
             by_id = {m["id"]: m for m in cat["runtime_mods"]}
             self.assertTrue(by_id["mods_tab_look"]["available"])
             self.assertTrue(by_id["mods_tab_look"]["default_enabled"])
             self.assertEqual(by_id["mods_tab_look"]["smod"]["version"], 2)
-            # Target-specific ILCE-7RM4 catalog must NOT pick up flat a6400 MenuTouchFull.mod.
+            # Target-specific ILCE-7RM4 catalog must NOT pick up flat a6400 MenuTouchFull.mod or legacy flat WiFiSync.mod.
             self.assertFalse(by_id["menu_touch_full"]["available"])
+            self.assertFalse(by_id["wifisync"]["available"])
 
     def test_build_catalog_rejects_unregistered_ilce_7rm4a(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -430,6 +417,17 @@ class TestIlce7rm4DebuggerCompat(unittest.TestCase):
         expected = (REPO_ROOT / "src" / "a6400" / "targets" / "usb_debugger_compat.py").resolve()
         self.assertEqual(Path(usb_debugger_compat.__file__).resolve(), expected)
 
+    @unittest.skipUnless(
+        HAS_REAL_PRISM_RESEARCH,
+        "prism-research companion repository not on PYTHONPATH",
+    )
+    def test_targets_package_preserves_prism_research_exports(self) -> None:
+        from src.a6400.targets import ILCE_6400, get_profile, list_profiles
+
+        self.assertEqual(get_profile("ilce_6400").target_id, "ilce_6400")
+        self.assertEqual(ILCE_6400.target_id, "ilce_6400")
+        self.assertTrue(any(p.target_id == "ilce_6400" for p in list_profiles()))
+
     def test_registry_aliases_and_model_lookup(self) -> None:
         targets = list_debugger_targets()
         self.assertIn("ilce_7rm4", targets)
@@ -491,6 +489,29 @@ class TestIlce7rm4DebuggerCompat(unittest.TestCase):
             self.assertFalse(res_real["usb_extcmd_match"])
             self.assertEqual(res_real["ko_comparison"]["normalized_camera_sha256"], hashlib.sha256(fake_ko).hexdigest())
 
+    def test_malformed_elf_fails_closed_without_raising(self) -> None:
+        from unittest import mock
+
+        spec = get_debugger_target("ilce_7rm4")
+        malformed_ko = b"\x7fELF" + b"\x00" * (spec.usb_extcmd_size - 4)
+        fake_lib = _make_minimal_arm_elf32(spec.libusbcmd_size)
+
+        # Must fail closed instead of raising ELFError / parser exceptions.
+        with mock.patch(
+            "src.a6400.targets.usb_debugger_compat.normalize_elf_metadata",
+            side_effect=ValueError("Invalid EI_CLASS"),
+        ):
+            res = verify_camera_debugger_compatibility(spec, malformed_ko, fake_lib, reference_ko=None)
+        self.assertFalse(res["compatible"])
+        self.assertFalse(res["usb_extcmd_match"])
+        self.assertIn("invalid ELF", str(res["reason"]))
+
+        if HAS_REAL_PRISM_RESEARCH and importlib.util.find_spec("elftools") is not None:
+            res_real = verify_camera_debugger_compatibility(spec, malformed_ko, fake_lib, reference_ko=None)
+            self.assertFalse(res_real["compatible"])
+            self.assertFalse(res_real["usb_extcmd_match"])
+            self.assertIn("invalid ELF", str(res_real["reason"]))
+
 
 class TestIlce7rm4CameraService(unittest.TestCase):
     def test_target_mlv2_layout_offsets(self) -> None:
@@ -544,7 +565,58 @@ class TestIlce7rm4CameraService(unittest.TestCase):
             direct_libjit.write_bytes(b"\x7fELF" + b"\x11" * 64)
             self.assertEqual(_resolve_jiritsu_libjit(root, mlv2_dir, "ilce_7rm4"), direct_libjit)
 
+    def test_detect_camera_fails_closed_when_jiritsu_target_unregistered(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            bdir = _create_fake_mlv2_dir(tmp_path / "mlv2_ilce_7rm4", target="ilce_7rm4")
+            mlv2_status = validate_mlv2_build(bdir)
+            transport = _FakeJiritsuTransport(
+                msc_identity={"model_name": "ILCE-7RM4", "firmware_version": "1.20", "model_code": "ILCE-7RM4"},
+                jiritsu_calls=[],
+            )
+            svc = CameraService(root=tmp_path, data_dir=tmp_path / "data", transport=transport)
+            without_7rm4 = {k: v for k, v in camera_service.JIRITSU_RAM_TARGETS.items() if k != "ilce_7rm4"}
+            with mock.patch.object(camera_service, "JIRITSU_RAM_TARGETS", without_7rm4):
+                cam = svc.detect_camera(mlv2_status=mlv2_status)
+            self.assertEqual(cam["state"], "msc_blocked")
+            self.assertEqual(cam["bootstrap_mode"], "jiritsu_ram_only")
+
+            cat = build_catalog(root=tmp_path, data_dir=tmp_path / "data", bundle_dir=tmp_path, target_id="ilce_7rm4")
+            plan = svc.plan_install({"runtime_mods": {}, "pmca_tweaks": {}}, cat, cam, mlv2_status)
+            self.assertTrue(plan["blocking_errors"])
+
     def test_detect_plan_and_execute_jiritsu_ram_install(self) -> None:
+        from contextlib import ExitStack
+        from unittest import mock
+
+        def _fake_packager(
+            build_dir: Path,
+            *,
+            target: str = "ilce_6100",
+            card_out: Path,
+            script_out: Path,
+            mods: list[Path] | None = None,
+            slim: bool = False,
+        ) -> dict[str, object]:
+            del script_out, slim
+            card_out.mkdir(parents=True, exist_ok=True)
+            tar_path = card_out / "MLV2.TAR"
+            with tarfile.open(tar_path, "w") as tf:
+                tf.add(build_dir / "core.bin", arcname="core.bin")
+                tf.add(build_dir / "mlv2_guard_arm", arcname="guard")
+                tf.add(build_dir / "mlv2.req", arcname="mlv2.req")
+                for mod_path in mods or []:
+                    tf.add(mod_path, arcname=mod_path.name)
+            raw = tar_path.read_bytes()
+            return {
+                "target": target,
+                "tar_path": str(tar_path),
+                "tar_bytes": len(raw),
+                "tar_sha256": hashlib.sha256(raw).hexdigest(),
+            }
+
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             data_dir = tmp_path / "data"
@@ -561,58 +633,68 @@ class TestIlce7rm4CameraService(unittest.TestCase):
             svc = CameraService(root=tmp_path, data_dir=data_dir, transport=transport)
             mlv2_status = validate_mlv2_build(bdir)
 
-            cam = svc.detect_camera(mlv2_status=mlv2_status)
-            self.assertEqual(cam["state"], "msc_jiritsu_ram")
-            self.assertEqual(cam["bootstrap_mode"], "jiritsu_ram_only")
-            self.assertEqual(cam["qualification"], "reference")
+            with ExitStack() as stack:
+                # When running standalone or against prism-research main before #1725 lands,
+                # patch only the companion Jiritsu registry + packager to unit-test CameraService wiring.
+                # When prism-research#1725 is present, exercise the real companion implementations directly.
+                if not HAS_COMPANION_PRISM_RESEARCH_1725:
+                    patched_targets = dict(camera_service.JIRITSU_RAM_TARGETS)
+                    patched_targets["ilce_7rm4"] = object()
+                    stack.enter_context(mock.patch.object(camera_service, "JIRITSU_RAM_TARGETS", patched_targets))
+                    stack.enter_context(mock.patch.object(camera_service, "build_mlv2_sd_package", _fake_packager))
 
-            cat = build_catalog(root=tmp_path, data_dir=data_dir, bundle_dir=tmp_path, target_id="ilce_7rm4")
-            sel = {"runtime_mods": {"mods_tab_look": True}, "pmca_tweaks": {}}
+                cam = svc.detect_camera(mlv2_status=mlv2_status)
+                self.assertEqual(cam["state"], "msc_jiritsu_ram")
+                self.assertEqual(cam["bootstrap_mode"], "jiritsu_ram_only")
+                self.assertEqual(cam["qualification"], "reference")
 
-            # Wrong firmware version fails closed in plan_install.
-            wrong_fw_cam = {**cam, "firmware_version": "1.10"}
-            wrong_fw_plan = svc.plan_install(sel, cat, wrong_fw_cam, mlv2_status)
-            self.assertTrue(any("1.10" in str(e) for e in wrong_fw_plan["blocking_errors"]))
+                cat = build_catalog(root=tmp_path, data_dir=data_dir, bundle_dir=tmp_path, target_id="ilce_7rm4")
+                sel = {"runtime_mods": {"mods_tab_look": True}, "pmca_tweaks": {}}
 
-            # Wrong catalog target fails closed.
-            wrong_cat = build_catalog(root=tmp_path, data_dir=data_dir, bundle_dir=tmp_path, target_id="ilce_6400")
-            wrong_plan = svc.plan_install(sel, wrong_cat, cam, mlv2_status)
-            self.assertTrue(wrong_plan["blocking_errors"])
+                # Wrong firmware version fails closed in plan_install.
+                wrong_fw_cam = {**cam, "firmware_version": "1.10"}
+                wrong_fw_plan = svc.plan_install(sel, cat, wrong_fw_cam, mlv2_status)
+                self.assertTrue(any("1.10" in str(e) for e in wrong_fw_plan["blocking_errors"]))
 
-            # Missing libJit.so fails closed.
-            missing_libjit_plan = svc.plan_install(sel, cat, cam, mlv2_status)
-            self.assertTrue(any("libJit.so" in str(e) for e in missing_libjit_plan["blocking_errors"]))
+                # Wrong catalog target fails closed.
+                wrong_cat = build_catalog(root=tmp_path, data_dir=data_dir, bundle_dir=tmp_path, target_id="ilce_6400")
+                wrong_plan = svc.plan_install(sel, wrong_cat, cam, mlv2_status)
+                self.assertTrue(wrong_plan["blocking_errors"])
 
-            # PMCA flash tweaks are blocked on jiritsu_ram_only bodies.
-            libjit = bdir / "libJit.so"
-            libjit.write_bytes(b"\x7fELF" + b"J" * 256)
-            tweak_plan = svc.plan_install(
-                {"runtime_mods": {"mods_tab_look": True}, "pmca_tweaks": {"recLimit": True}},
-                cat,
-                cam,
-                mlv2_status,
-            )
-            self.assertTrue(any("PMCA" in str(e) for e in tweak_plan["blocking_errors"]))
+                # Missing libJit.so fails closed.
+                missing_libjit_plan = svc.plan_install(sel, cat, cam, mlv2_status)
+                self.assertTrue(any("libJit.so" in str(e) for e in missing_libjit_plan["blocking_errors"]))
 
-            # Valid plan + execute succeeds and packages slim MLV2.TAR.
-            plan_ok = svc.plan_install(sel, cat, cam, mlv2_status)
-            self.assertEqual(plan_ok["blocking_errors"], [])
-            self.assertEqual(plan_ok["target_id"], "ilce_7rm4")
-            self.assertTrue(plan_ok["needs_jiritsu_ram_install"])
-            self.assertFalse(plan_ok["needs_debugger_bootstrap"])
-            self.assertFalse(plan_ok["needs_runtime_sync"])
-            self.assertTrue(any(c["kind"] == "jiritsu_ram_install" for c in plan_ok["confirmation_items"]))
-
-            receipt = svc.execute_install(plan_ok, cat, mlv2_status, confirmed_permanent=True)
-            self.assertEqual(receipt["status"], "success")
-            self.assertEqual(len(calls), 1)
-            self.assertEqual(calls[0]["target_id"], "ilce_7rm4")
-            self.assertTrue(calls[0]["poll_receipt"])
-            with tarfile.open(calls[0]["archive_path"], "r") as tf:
-                self.assertEqual(
-                    sorted(tf.getnames()),
-                    sorted(["core.bin", "guard", "mlv2.req", "ModsTabLook.mod"]),
+                # PMCA flash tweaks are blocked on jiritsu_ram_only bodies.
+                libjit = bdir / "libJit.so"
+                libjit.write_bytes(b"\x7fELF" + b"J" * 256)
+                tweak_plan = svc.plan_install(
+                    {"runtime_mods": {"mods_tab_look": True}, "pmca_tweaks": {"recLimit": True}},
+                    cat,
+                    cam,
+                    mlv2_status,
                 )
+                self.assertTrue(any("PMCA" in str(e) for e in tweak_plan["blocking_errors"]))
+
+                # Valid plan + execute succeeds and packages slim MLV2.TAR.
+                plan_ok = svc.plan_install(sel, cat, cam, mlv2_status)
+                self.assertEqual(plan_ok["blocking_errors"], [])
+                self.assertEqual(plan_ok["target_id"], "ilce_7rm4")
+                self.assertTrue(plan_ok["needs_jiritsu_ram_install"])
+                self.assertFalse(plan_ok["needs_debugger_bootstrap"])
+                self.assertFalse(plan_ok["needs_runtime_sync"])
+                self.assertTrue(any(c["kind"] == "jiritsu_ram_install" for c in plan_ok["confirmation_items"]))
+
+                receipt = svc.execute_install(plan_ok, cat, mlv2_status, confirmed_permanent=True)
+                self.assertEqual(receipt["status"], "success")
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0]["target_id"], "ilce_7rm4")
+                self.assertTrue(calls[0]["poll_receipt"])
+                with tarfile.open(calls[0]["archive_path"], "r") as tf:
+                    self.assertEqual(
+                        sorted(tf.getnames()),
+                        sorted(["core.bin", "guard", "mlv2.req", "ModsTabLook.mod"]),
+                    )
 
     def test_detect_camera_debugger_ready_default_model_and_subbuild(self) -> None:
         from contextlib import contextmanager
@@ -712,8 +794,8 @@ class TestCrossRepoIlce7rm4Integration(unittest.TestCase):
                 validate_mlv2_build(bad_dir)
 
     @unittest.skipUnless(
-        HAS_REAL_PRISM_RESEARCH,
-        "prism-research companion repository not on PYTHONPATH",
+        HAS_COMPANION_PRISM_RESEARCH_1725,
+        "requires companion AlphaPrism-dev/prism-research#1725 (ilce_7rm4 in JIRITSU_RAM_TARGETS)",
     )
     def test_real_prism_research_jiritsu_and_sd_package_integration(self) -> None:
         from tools.research.jiritsu_ram_install import JIRITSU_RAM_TARGETS, get_jiritsu_target

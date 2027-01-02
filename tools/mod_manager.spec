@@ -55,7 +55,7 @@ for optional_mod in (
     if optional_mod.is_file():
         datas.append((str(optional_mod), "bundled_mods"))
 
-for _target_sub in ("ilce_6400_8257", "ilce_6400a", "ilce_6100", "ilce_7c_203", "ilce_7m3", "ilce_7rm4", "zv_e10_202"):
+for _target_sub in ("ilce_6400_8257", "ilce_6400a", "ilce_6100", "ilce_7c_203", "ilce_7m3", "zv_e10_202"):
     _target_mods_dir = ROOT / "mods" / _target_sub
     if _target_mods_dir.is_dir():
         for mod_file in sorted(_target_mods_dir.glob("*.mod")):

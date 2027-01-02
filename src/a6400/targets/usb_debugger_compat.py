@@ -356,19 +356,39 @@ def verify_camera_debugger_compatibility(
     lib_match = (len(actual_lib), actual_lib_sha) in accepted_libs
 
     if reference_ko is not None:
-        ko_comparison = compare_metadata_only(actual_ko, reference_ko)
-        ko_norm = ko_comparison.get("normalized_camera_sha256")
-        ko_equiv = bool(ko_comparison.get("equivalent"))
+        try:
+            ko_comparison = compare_metadata_only(actual_ko, reference_ko)
+            ko_norm = ko_comparison.get("normalized_camera_sha256")
+            ko_equiv = bool(ko_comparison.get("equivalent"))
+        except Exception as exc:
+            ko_norm = None
+            ko_equiv = False
+            ko_comparison = {
+                "equivalent": False,
+                "normalized_camera_sha256": None,
+                "normalized_expected_sha256": spec.usb_extcmd_normalized_sha256,
+                "reason": f"invalid ELF ({type(exc).__name__}: {exc})",
+            }
     else:
-        norm_info = normalize_elf_metadata(actual_ko)
-        ko_norm = norm_info.get("normalized_sha256")
-        ko_equiv = bool(norm_info.get("valid")) and ko_norm == spec.usb_extcmd_normalized_sha256
-        ko_comparison = {
-            "equivalent": ko_equiv,
-            "normalized_camera_sha256": ko_norm,
-            "normalized_expected_sha256": spec.usb_extcmd_normalized_sha256,
-            "reason": norm_info.get("reason"),
-        }
+        try:
+            norm_info = normalize_elf_metadata(actual_ko)
+            ko_norm = norm_info.get("normalized_sha256")
+            ko_equiv = bool(norm_info.get("valid")) and ko_norm == spec.usb_extcmd_normalized_sha256
+            ko_comparison = {
+                "equivalent": ko_equiv,
+                "normalized_camera_sha256": ko_norm,
+                "normalized_expected_sha256": spec.usb_extcmd_normalized_sha256,
+                "reason": norm_info.get("reason"),
+            }
+        except Exception as exc:
+            ko_norm = None
+            ko_equiv = False
+            ko_comparison = {
+                "equivalent": False,
+                "normalized_camera_sha256": None,
+                "normalized_expected_sha256": spec.usb_extcmd_normalized_sha256,
+                "reason": f"invalid ELF ({type(exc).__name__}: {exc})",
+            }
 
     ko_match = (
         len(actual_ko) == spec.usb_extcmd_size

@@ -1710,14 +1710,27 @@ BUILTIN_RUNTIME_MODS_ILCE7RM4: tuple[BuiltinModSpec, ...] = (
         title="WiFiSync (Auto 5 GHz Photo Transfer)",
         filename="WiFiSync.mod",
         summary=_WIFISYNC_SUMMARY,
-        details=_WIFISYNC_DETAILS,
-        status="usable",
-        target_note="ILCE-7RM4 (FW 1.20) - Profile verified",
-        candidate_paths=_WIFISYNC_PATHS,
-        artifact_globs=_WIFISYNC_BUILD_GLOBS,
+        details=(
+            "SMOD v2 package built with the ILCE-7RM4 FW 1.20 camera profile "
+            "(ilce7rm4-fw120-8260, companion AlphaPrism-dev/prism-mods#24): at ON it checks "
+            "the body and library hashes before starting the 5 GHz transfer AP and refuses ON "
+            "on any mismatched build. Reads the card read-only; E:\\mods\\wifisync.cfg sets "
+            "the network name, password, and channel."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Requires prism-mods#24 build",
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/WiFiSync.mod",
+            "mods/ilce_7rm4/WiFiSync.mod",
+        ),
         requires_ack=True,
         warning=_WIFISYNC_WARNING,
         default_enabled=False,
+        unavailable_reason=(
+            "WiFiSync.mod with the ILCE-7RM4 (FW 1.20) profile is not built yet "
+            "(build via mods/wifisync/build_wsl.sh from AlphaPrism-dev/prism-mods#24 "
+            "and place at mods/ilce_7rm4/WiFiSync.mod)."
+        ),
     ),
 )
 
