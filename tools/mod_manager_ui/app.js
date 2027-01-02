@@ -379,7 +379,7 @@
       const lockedByPill = isDepLocked
         ? `<span class="pill pill-dep-locked">Required by ${esc(lockedByTitles)}</span>`
         : "";
-      const removeBtn = mod.builtin
+      const removeBtn = mod.builtin && !mod.removable
         ? ""
         : `<button class="btn btn-danger-sm" data-remove-mod="${esc(mod.id)}" type="button">Remove</button>`;
       const switchTitle = !mod.available
@@ -1330,13 +1330,17 @@
       }
       const removeId = ev.target?.closest("[data-remove-mod]")?.getAttribute("data-remove-mod");
       if (removeId) {
+        const removedMod = getModById(state.catalog, removeId);
         try {
           const res = await apiCall("remove_custom_mod", { mod_id: removeId });
           delete state.runtimeSelection[removeId];
           state.catalog = res.catalog;
           initializeSelections(state.catalog);
+          if (removedMod?.builtin) {
+            state.runtimeSelection[removeId] = false;
+          }
           renderAll();
-          toast("Removed custom mod.", "ok");
+          toast(removedMod?.builtin ? "Removed imported mod." : "Removed custom mod.", "ok");
         } catch (err) {
           toast(err.message, "err");
         }
