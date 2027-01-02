@@ -179,6 +179,29 @@ EXPECTED_ILCE_7RM4_MOD_IDS: frozenset[str] = frozenset(
 )
 
 
+def _make_minimal_arm_elf32(total_size: int) -> bytes:
+    """Create a minimal valid ELF32 little-endian EM_ARM buffer of ``total_size`` bytes."""
+    e_ident = b"\x7fELF\x01\x01\x01" + b"\x00" * 9
+    ehdr = struct.pack(
+        "<16sHHIIIIIHHHHHH",
+        e_ident,
+        1,   # ET_REL
+        40,  # EM_ARM
+        1,   # EV_CURRENT
+        0,   # e_entry
+        0,   # e_phoff
+        0,   # e_shoff
+        0,   # e_flags
+        52,  # e_ehsize
+        0,   # e_phentsize
+        0,   # e_phnum
+        40,  # e_shentsize
+        0,   # e_shnum
+        0,   # e_shstrndx
+    )
+    return ehdr.ljust(total_size, b"\x00")
+
+
 def _make_synthetic_smod_v2(name: str = "TestMod") -> bytes:
     """Create a minimal valid SMOD v2 binary with zero firmware bytes."""
     code = b"\x00\xbf\x70\x47" * 4  # Thumb NOP / BX LR filler (16 B, 4-byte aligned)
@@ -441,8 +464,8 @@ class TestIlce7rm4DebuggerCompat(unittest.TestCase):
         self.assertEqual(spec.libusbcmd_sha256, "unverified")
         self.assertEqual(spec.usb_extcmd_exact_sha256s, ())
 
-        fake_ko = b"\x7fELF" + b"\x00" * (spec.usb_extcmd_size - 4)
-        fake_lib = b"\x7fELF" + b"\x00" * (spec.libusbcmd_size - 4)
+        fake_ko = _make_minimal_arm_elf32(spec.usb_extcmd_size)
+        fake_lib = _make_minimal_arm_elf32(spec.libusbcmd_size)
 
         # Even if ELF metadata normalization succeeds and returns a valid SHA-256,
         # the "unverified" sentinels must fail closed.
@@ -466,6 +489,7 @@ class TestIlce7rm4DebuggerCompat(unittest.TestCase):
             self.assertFalse(res_real["compatible"])
             self.assertFalse(res_real["libusbcmd_match"])
             self.assertFalse(res_real["usb_extcmd_match"])
+            self.assertEqual(res_real["ko_comparison"]["normalized_camera_sha256"], hashlib.sha256(fake_ko).hexdigest())
 
 
 class TestIlce7rm4CameraService(unittest.TestCase):
