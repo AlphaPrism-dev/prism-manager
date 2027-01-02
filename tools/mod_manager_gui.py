@@ -434,6 +434,7 @@ class ModManagerApi:
         return desired, managed
 
     def preview_sd_sync(self, drive_root: str, runtime_selection: dict[str, bool]) -> dict[str, Any]:
+        self._refuse_in_practice("SD card sync")
         desired, managed = self._selected_mod_dicts(runtime_selection or {})
         plan = plan_sd_sync(drive_root, desired, managed)
         return {"plan": plan}
@@ -450,6 +451,7 @@ class ModManagerApi:
         }
 
     def export_sd_boot_tar(self, drive_root: str, runtime_selection: dict[str, bool]) -> dict[str, Any]:
+        self._refuse_in_practice("SD-Boot export")
         desired, _managed = self._selected_mod_dicts(runtime_selection or {})
         mlv2 = self._toolchain()["mlv2"]
         if not mlv2.get("available") or not mlv2.get("path"):
@@ -470,6 +472,8 @@ class ModManagerApi:
         }
 
     def prepare_tools(self) -> dict[str, Any]:
+        self._refuse_in_practice("Preparing tools")
+
         def _run(_cancel: threading.Event) -> None:
             status = prepare_tools(
                 root=self.root,
