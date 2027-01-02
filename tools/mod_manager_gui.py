@@ -109,6 +109,7 @@ class ModManagerApi:
         self._window: Any = None
 
         self._lock = threading.Lock()
+        self._msc_switch_lock = threading.Lock()
         self._events: deque[dict[str, Any]] = deque(maxlen=400)
         self._seq = 0
         self._job_active = False
@@ -538,7 +539,14 @@ class ModManagerApi:
         return {"opened": RELEASES_PAGE}
 
     def detect_and_prepare(self) -> dict[str, Any]:
-        """Wizard step 1: detect the camera; if it is in MTP/PC Remote, ask it once to switch to MSC."""
+        """Wizard step 1: detect the camera; if it is in MTP/PC Remote, ask it to switch to MSC.
+
+        The one automatic attempt is latched only when the request actually reached a
+        device (or raised); an empty result means no PTP camera was present, so a later
+        poll after the camera is plugged in can still switch it. A non-blocking
+        in-flight lock makes overlapping polls skip the switch instead of sending it
+        again while the first request is still running.
+        """
         with self._lock:
             busy = self._job_active
         if busy:
@@ -546,16 +554,22 @@ class ModManagerApi:
         toolchain = self._toolchain()
         camera = self.service.detect_camera(mlv2_status=toolchain["mlv2"])
         switched = None
-        if not camera.get("connected") and not getattr(self, "_msc_switch_tried", False):
+        if not camera.get("connected"):
             switch = getattr(getattr(self.service, "transport", None), "switch_to_msc", None)
-            if callable(switch):
-                self._msc_switch_tried = True  # one automatic attempt per app session
+            if callable(switch) and self._msc_switch_lock.acquire(blocking=False):
                 try:
-                    switched = switch()
-                except Exception as exc:
-                    switched = [{"sent": False, "error": f"{type(exc).__name__}: {exc}"}]
-                if any(s.get("sent") for s in switched or []):
-                    camera = self.service.detect_camera(mlv2_status=toolchain["mlv2"])
+                    if not getattr(self, "_msc_switch_tried", False):
+                        try:
+                            switched = switch()
+                        except Exception as exc:
+                            switched = [{"sent": False, "error": f"{type(exc).__name__}: {exc}"}]
+                        if switched:
+                            # One automatic attempt per app session once a camera was found or the call failed.
+                            self._msc_switch_tried = True
+                        if any(s.get("sent") for s in switched or []):
+                            camera = self.service.detect_camera(mlv2_status=toolchain["mlv2"])
+                finally:
+                    self._msc_switch_lock.release()
         self._last_camera = camera
         status = self.usb_driver_status() if os.name == "nt" else None
         return {"camera": camera, "toolchain": toolchain, "switched": switched, "usb_driver": status}
