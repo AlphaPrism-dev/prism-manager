@@ -1,0 +1,152 @@
+name: Build BIONZ X Mod Manager
+
+# Builds the app on all three systems and runs the frozen app's self-test. Nothing is released or signed.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-2022
+            app: dist/BionzX-Mod-Manager/BionzX-Mod-Manager.exe
+          - name: macOS
+            os: macos-latest
+            app: "dist/BIONZ X Mod Manager.app/Contents/MacOS/BionzX-Mod-Manager"
+          - name: Linux
+            os: ubuntu-22.04
+            app: dist/BionzX-Mod-Manager/BionzX-Mod-Manager
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: AlphaPrism-dev/prism-mods
+          path: _prism_mods
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: AlphaPrism-dev/prism-research
+          path: _prism_research
+          sparse-checkout: |
+            src
+            tools
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      # shortcut: main imports modules that only exist in prism-research (the tests put both on PYTHONPATH);
+      # delete this once the repository carries them itself.
+      - name: Fill in modules missing from this repository (existing files win)
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, shutil
+          def missing_only(a, b):
+              if not os.path.exists(b):
+                  shutil.copy2(a, b)
+          for d in ("src", "tools"):
+              shutil.copytree("_prism_research/" + d, d, dirs_exist_ok=True, copy_function=missing_only)
+          if not os.path.exists("project_paths.py"):
+              shutil.copy2("_prism_research/project_paths.py", ".")
+          os.makedirs("mods", exist_ok=True)
+          if os.path.isdir("_prism_mods/mods"):
+              shutil.copytree("_prism_mods/mods", "mods", dirs_exist_ok=True)
+          PY
+      - name: Install system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon-x11-0 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libasound2 libxkbfile1
+      - name: Install Python packages
+        shell: bash
+        run: |
+          python -m pip install -r requirements-gui.txt
+          if [ "$RUNNER_OS" = Linux ]; then python -m pip install "pywebview[qt]==6.2.1"; fi
+      - name: Fetch the pinned downloads
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, urllib.error
+          from src.a6400.mod_manager.tools_bundle import ensure_arrivederci_v5, ensure_mlv2_release
+          ensure_arrivederci_v5()
+          try:
+              ensure_mlv2_release()
+          except urllib.error.HTTPError as exc:
+              if exc.code != 404:
+                  raise
+              print("::warning::The pinned Mod Loader v2 release does not exist (404). The app is built and checked "
+                    "WITHOUT it, and cannot download it either.")
+              open(os.environ["GITHUB_ENV"], "a").write("MLV2_MISSING=1\n")
+          PY
+      - name: Build (Windows, with the release script)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\installer\build_wdi_simple.ps1 -OutDir build\libwdi\out
+          $extra = @{}
+          if ($env:MLV2_MISSING) { $extra.SkipReleaseDownload = $true }
+          .\scripts\build_mod_manager_exe.ps1 -WdiSimpleDir build\libwdi\out @extra
+      - name: Build (macOS, Linux)
+        if: runner.os != 'Windows'
+        run: |
+          python - <<'PY'
+          import os, subprocess, sys
+          from src.a6400.mod_manager.tools_bundle import ensure_arrivederci_v5, ensure_mlv2_release, ensure_pmca
+          from src.a6400.targets.usb_debugger_compat import get_debugger_target
+          from tools.setup_usb_debugger import ensure_payload_binaries
+
+          env = dict(os.environ, BIONZX_REPO_ROOT=os.getcwd(), BIONZX_PMCA_DIR=str(ensure_pmca()),
+                     BIONZX_ARRIVEDERCI_PATH=str(ensure_arrivederci_v5()), BIONZX_INCLUDE_DEBUGGER_BIN="1")
+          if not env.get("MLV2_MISSING"):
+              env["BIONZX_MLV2_DIR"] = str(ensure_mlv2_release()["path"])
+          ensure_payload_binaries(get_debugger_target("ilce_6400"))
+          subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
+                          "tools/mod_manager.spec"], env=env, check=True)
+          PY
+      - name: Self-test of the built app
+        shell: bash
+        env:
+          APP: ${{ matrix.app }}
+          QT_QPA_PLATFORM: ${{ runner.os == 'Linux' && 'offscreen' || '' }}
+        run: |
+          "$APP" --self-test --self-test-out self-test.json || true
+          python - <<'PY'
+          import json, os, sys
+          r = json.load(open("self-test.json"))
+          print(json.dumps(r, indent=2))
+          a = r["assets"]
+          only_mlv2 = (os.environ.get("MLV2_MISSING") and all(v == "ok" for v in r["imports"].values())
+                       and a.get("ui_index") and a.get("pmca") and "Mod Loader" in str(a.get("bundled_tools"))
+                       and (os.name != "nt" or a["wdi_simple"]["verified"]))
+          sys.exit(0 if r["ok"] or only_mlv2 else 1)
+          PY
+      - name: Window smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path dist\BionzX-Mod-Manager\BionzX-Mod-Manager.exe).Path
+          $smoke = Join-Path $env:RUNNER_TEMP "smoke-ui.json"
+          $p = Start-Process -FilePath $exe -ArgumentList @("--smoke-ui", "`"$smoke`"") -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "Window smoke test hung" }
+          if (Test-Path $smoke) { Get-Content $smoke }
+          if ($p.ExitCode -ne 0) { throw "Window smoke test failed with exit code $($p.ExitCode)" }
+      - name: Pack
+        shell: bash
+        run: tar -czf mod-manager-${{ matrix.name }}.tar.gz -C dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod-manager-${{ matrix.name }}
+          path: mod-manager-${{ matrix.name }}.tar.gz
+          retention-days: 7
