@@ -803,6 +803,7 @@
     renderActionBar();
     renderToolsPanel();
     renderReceipts();
+    renderWizard();
   }
 
   // ---- Modals & Live Progress ----
@@ -1515,6 +1516,7 @@
       title: "Recommended + unlimited recording",
       badge: "Permanent, undoable",
       describe: (c) => `Everything in Recommended, plus removing the video recording time limit. Saved in the camera; "Restore camera to stock" undoes it.`,
+      available: () => isPmcaSupported(),
       tweaks: { recLimit: true },
     },
   };
@@ -1523,8 +1525,14 @@
     return (catalog.runtime_mods || []).filter((m) => m.status === "verified" && m.default_enabled && m.available);
   }
 
+  function resolvePreset(key) {
+    const preset = PRESETS[key];
+    if (!preset || (preset.available && !preset.available(state.catalog))) return PRESETS.ram;
+    return preset;
+  }
+
   function applyPreset(key) {
-    const preset = PRESETS[key] || PRESETS.ram;
+    const preset = resolvePreset(key);
     const selected = new Set((preset.selectMods ? preset.selectMods(state.catalog) : presetMods(state.catalog)).map((m) => m.id));
     for (const mod of state.catalog.runtime_mods || []) {
       state.runtimeSelection[mod.id] = selected.has(mod.id);
