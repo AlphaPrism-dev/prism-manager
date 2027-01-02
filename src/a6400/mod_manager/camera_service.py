@@ -897,12 +897,7 @@ class CameraService:
         msc_model = (msc_identity or {}).get("model_name") or ""
         msc_fw = (msc_identity or {}).get("firmware_version") or ""
         msc_spec = find_debugger_target_by_model(msc_model, msc_fw or None) if msc_model else None
-        if msc_spec is not None:
-            inspect_target_id = msc_spec.target_id
-        elif msc_model:
-            inspect_target_id = "unknown"
-        else:
-            inspect_target_id = target_id
+        inspect_target_id = msc_spec.target_id if msc_spec is not None else "unknown"
 
         dbg_details: dict[str, object] | None = None
         dbg_error: str | None = None
@@ -914,21 +909,18 @@ class CameraService:
             dbg_error = f"{type(exc).__name__}: {exc}"
 
         if dbg_details is not None:
-            default_model = {
-                "ilce_6400a": "ILCE-6400A",
-                "ilce_6100": "ILCE-6100",
-                "ilce_7c": "ILCE-7C",
-                "ilce_7c_203": "ILCE-7C",
-                "ilce_7m3": "ILCE-7M3",
-                "zv_e10": "ZV-E10",
-            }.get(target_id, "ILCE-6400")
-            model_name = msc_model or default_model
+            model_name = msc_model or "Unknown Sony Camera"
             model_code = (msc_identity or {}).get("model_code") or ""
             caution_md5 = dbg_details.get("caution_md5")
             firmware_version = msc_fw
-            if not firmware_version and inspect_target_id == "ilce_6100" and caution_md5 == "a19110bd3d3dc7c45b4437a0cbba4839":
+            if (
+                not firmware_version
+                and msc_spec is not None
+                and msc_spec.target_id == "ilce_6100"
+                and caution_md5 == "a19110bd3d3dc7c45b4437a0cbba4839"
+            ):
                 firmware_version = "1.00"
-            spec = msc_spec if msc_model else find_debugger_target_by_model(model_name, firmware_version or None)
+            spec = msc_spec
             hook_state = "unknown"
             hooks = dbg_details.get("hooks", {})
             testcmd_bias = dbg_details.get("testcmd_bias")
@@ -1338,6 +1330,12 @@ class CameraService:
                         f"Mod Loader v2 runtime mods are not qualified for {cam_spec.model_name} "
                         f"({cam_spec.target_id!r}); disable runtime mods to apply PMCA tweaks only."
                     )
+            elif cam_spec is None:
+                blocking_errors.append(
+                    f"Connected camera {str(camera.get('model_name') or 'Unknown Sony Camera').strip() or 'Unknown Sony Camera'} "
+                    f"firmware {cam_fw or 'unknown'!r} is not a registered debugger target "
+                    "(unregistered model/firmware); refusing runtime mod deployment."
+                )
 
         if needs_debugger_bootstrap:
             confirmation_items.append(
