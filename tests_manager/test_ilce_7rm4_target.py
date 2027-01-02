@@ -732,7 +732,7 @@ class TestIlce7rm4CameraService(unittest.TestCase):
 
             class _FakeDebuggerTransport:
                 def detect_msc_identity(self):
-                    return {}
+                    return {"model_name": "ILCE-7RM4", "firmware_version": "1.20"}
 
                 @contextmanager
                 def debugger_session(self):
