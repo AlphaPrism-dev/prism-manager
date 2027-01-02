@@ -256,6 +256,8 @@
       subEl.textContent = "Mass Storage Ready · 1-Click will bootstrap debugger";
     } else if (cam.state === "msc_sd_boot") {
       subEl.textContent = "Mass Storage Ready · SD-Boot (MLV2.TAR)";
+    } else if (cam.state === "msc_jiritsu_ram") {
+      subEl.textContent = "Mass Storage Ready · RAM Launch (Senser/Jiritsu)";
     } else if (cam.state === "msc_blocked") {
       subEl.textContent = `Blocked (${cam.bootstrap_mode})`;
     } else {
@@ -831,6 +833,10 @@
       ["verify", "Verify local mods and checksums"],
       ...(plan.tweak_changes?.length ? [["tweaks", "Apply permanent PMCA tweaks & verify read-back"]] : []),
       ...(plan.needs_debugger_bootstrap ? [["bootstrap", "Bootstrap native USB debugger (/setting)"]] : []),
+      ...(plan.needs_jiritsu_ram_install ? [
+        ["jiritsu_package", "Package slim MLV2.TAR for RAM launch"],
+        ["jiritsu_ram", "Upload Mod Loader v2 over Senser/Jiritsu to camera RAM"],
+      ] : []),
       ...(plan.needs_runtime_sync ? [["mlv2_sync", "Install Mod Loader v2 & sync runtime .mod files"]] : []),
       ["receipt", "Save verification receipt"],
     ];
@@ -1557,6 +1563,7 @@
       title: "Recommended + unlimited recording",
       badge: "Permanent, undoable",
       describe: (c) => `Everything in Recommended, plus removing the video recording time limit. Saved in the camera; "Restore camera to stock" undoes it.`,
+      available: () => isPmcaSupported(),
       tweaks: { recLimit: true },
     },
   };
@@ -1615,7 +1622,7 @@
 
   function describeCamera(cam, switched) {
     const st = cam?.state || "offline";
-    if (st === "msc_verified" || st === "msc_sd_boot" || st === "debugger_ready") {
+    if (st === "msc_verified" || st === "msc_sd_boot" || st === "msc_jiritsu_ram" || st === "debugger_ready") {
       const who = cam.practice ? "the practice camera" : (cam.model_name || "your Sony camera");
       return { ready: true, text: `\u2714 Found ${who}${cam.firmware_version && !cam.practice ? ` (firmware ${cam.firmware_version})` : ""}. Go to step 2.` };
     }
