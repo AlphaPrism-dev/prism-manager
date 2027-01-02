@@ -27,6 +27,7 @@
     start_undo_last: [],
     install_usb_driver: ["pid"],
     set_mlv2_folder: ["folder_path"],
+    clear_mlv2_folder: [],
     pick_mlv2_folder: [],
     run_debugger_check_only: [],
     collect_onboarding: [],
@@ -328,11 +329,13 @@
       <div style="display:flex;gap:8px;flex-shrink:0">
         ${isCustomTarget || isOfflineBuild() ? "" : `<button id="btn-banner-download-release" class="btn btn-primary" type="button">Download Official Release</button>`}
         <button id="btn-banner-pick-mlv2" class="btn btn-secondary" type="button">Select MLv2 Folder...</button>
+        <button id="btn-banner-clear-mlv2" class="btn btn-secondary" type="button">Use bundled/official build</button>
       </div>
     `;
     banner.classList.remove("hidden");
     document.getElementById("btn-banner-download-release")?.addEventListener("click", handlePrepareTools);
     document.getElementById("btn-banner-pick-mlv2")?.addEventListener("click", handlePickMlv2Folder);
+    document.getElementById("btn-banner-clear-mlv2")?.addEventListener("click", handleClearMlv2Folder);
   }
 
   function renderRuntimeMods() {
@@ -1169,6 +1172,35 @@
     }
   }
 
+  function mlv2SourceLabel(mlv2) {
+    switch (mlv2?.source) {
+      case "bundled":
+        return "the bundled build";
+      case "release":
+        return "the official release build";
+      case "artifacts":
+        return "a local artifacts build";
+      default:
+        return `the ${mlv2?.source || "fallback"} build`;
+    }
+  }
+
+  async function handleClearMlv2Folder() {
+    try {
+      const res = await apiCall("clear_mlv2_folder");
+      state.toolchain = res.toolchain;
+      renderAll();
+      const mlv2 = res.toolchain?.mlv2;
+      if (mlv2 && mlv2.available) {
+        toast(`Mod Loader v2 folder override cleared; using ${mlv2SourceLabel(mlv2)}.`, "ok");
+      } else {
+        toast("Mod Loader v2 folder override cleared; no verified build is available for this target.", "warn");
+      }
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  }
+
   async function handleImportCustomBytes(file) {
     const reader = new FileReader();
     reader.onload = async () => {
@@ -1428,6 +1460,7 @@
     document.getElementById("btn-prepare-tools").addEventListener("click", handlePrepareTools);
 
     document.getElementById("btn-pick-mlv2").addEventListener("click", handlePickMlv2Folder);
+    document.getElementById("btn-clear-mlv2").addEventListener("click", handleClearMlv2Folder);
     document.getElementById("btn-usb-driver").addEventListener("click", openDriverModal);
     document.getElementById("btn-driver-refresh").addEventListener("click", refreshDriverStatus);
     document.getElementById("btn-driver-preinstall").addEventListener("click", () => handleInstallDriver(0x0336));

@@ -642,6 +642,13 @@ class ModManagerApi:
         save_settings(self.data_dir, {key: str(Path(folder_path).resolve())})
         return {"toolchain": self._toolchain()}
 
+    def clear_mlv2_folder(self) -> dict[str, Any]:
+        """Remove the saved local Mod Loader v2 folder override for the active target."""
+        tid = self._target_id()
+        key = "mlv2_dir" if tid == "ilce_6400" else f"mlv2_dir_{tid}"
+        save_settings(self.data_dir, {key: None})
+        return {"toolchain": self._toolchain()}
+
     def pick_mlv2_folder(self) -> dict[str, Any]:
         chosen = self._pick_folder_dialog("Select Mod Loader v2 Build Directory")
         if not chosen:
@@ -798,6 +805,7 @@ API_DISPATCH_METHODS = (
     "start_restore_stock",
     "start_undo_last",
     "set_mlv2_folder",
+    "clear_mlv2_folder",
     "pick_mlv2_folder",
     "run_debugger_check_only",
     "collect_onboarding",
