@@ -83,10 +83,10 @@ BUILTIN_RUNTIME_MODS: tuple[BuiltinModSpec, ...] = (
         status="verified",
         target_note="ILCE-6400 (FW 2.00)",
         candidate_paths=(
-            "bundled_mods/MenuTouchFull.mod",
-            "mods/menu_touch_full/MenuTouchFull.mod",
             "bundled_mods/ilce_6400_8257/MenuTouchFull.mod",
+            "bundled_mods/MenuTouchFull.mod",
             "mods/ilce_6400_8257/MenuTouchFull.mod",
+            "mods/menu_touch_full/MenuTouchFull.mod",
         ),
         artifact_globs=("artifacts/tests/mtf-v2-build-8257/MenuTouchFull.mod",),
         default_enabled=False,
@@ -397,10 +397,10 @@ BUILTIN_RUNTIME_MODS_ILCE6400A: tuple[BuiltinModSpec, ...] = (
         status="usable",
         target_note="ILCE-6400A (FW 1.01) · QEMU/Unicorn Verified",
         candidate_paths=(
-            "bundled_mods/MenuTouchFull.mod",
-            "mods/menu_touch_full/MenuTouchFull.mod",
             "bundled_mods/ilce_6400a/MenuTouchFull.mod",
             "mods/ilce_6400a/MenuTouchFull.mod",
+            "bundled_mods/MenuTouchFull.mod",
+            "mods/menu_touch_full/MenuTouchFull.mod",
         ),
         artifact_globs=("artifacts/tests/mods-ilce6400a-*/mtf/MenuTouchFull.mod",),
         default_enabled=False,
@@ -1005,10 +1005,10 @@ BUILTIN_RUNTIME_MODS_ILCE7C_203: tuple[BuiltinModSpec, ...] = (
         status="experimental",
         target_note="ILCE-7C (FW 2.03) · Unicorn-verified",
         candidate_paths=(
-            "bundled_mods/MenuTouchFull.mod",
-            "mods/menu_touch_full/MenuTouchFull.mod",
             "bundled_mods/ilce_7c_203/MenuTouchFull.mod",
             "mods/ilce_7c_203/MenuTouchFull.mod",
+            "bundled_mods/MenuTouchFull.mod",
+            "mods/menu_touch_full/MenuTouchFull.mod",
         ),
         unavailable_reason=(
             "MenuTouchFull.mod for ILCE-7C (FW 2.03) is not built yet "
@@ -1256,10 +1256,10 @@ BUILTIN_RUNTIME_MODS_ILCE7M3: tuple[BuiltinModSpec, ...] = (
         status="experimental",
         target_note="ILCE-7M3 (FW 4.04) · Unicorn-verified",
         candidate_paths=(
-            "bundled_mods/MenuTouchFull.mod",
-            "mods/menu_touch_full/MenuTouchFull.mod",
             "bundled_mods/ilce_7m3/MenuTouchFull.mod",
             "mods/ilce_7m3/MenuTouchFull.mod",
+            "bundled_mods/MenuTouchFull.mod",
+            "mods/menu_touch_full/MenuTouchFull.mod",
         ),
         unavailable_reason=(
             "MenuTouchFull.mod for ILCE-7M3 (FW 4.04) is not built yet "
