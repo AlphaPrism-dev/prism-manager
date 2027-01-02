@@ -381,7 +381,7 @@ BUILTIN_RUNTIME_MODS: tuple[BuiltinModSpec, ...] = (
     ),
 )
 
-SUPPORTED_CATALOG_TARGETS: tuple[str, ...] = ("ilce_6400", "ilce_6400a", "ilce_6100", "ilce_7c", "ilce_7c_203", "ilce_7m3", "zv_e10")
+SUPPORTED_CATALOG_TARGETS: tuple[str, ...] = ("ilce_6400", "ilce_6400a", "ilce_6100", "ilce_7c", "ilce_7c_203", "ilce_7m3", "ilce_7rm4", "zv_e10")
 
 BUILTIN_RUNTIME_MODS_ILCE6400A: tuple[BuiltinModSpec, ...] = (
     BuiltinModSpec(
@@ -1423,6 +1423,304 @@ BUILTIN_RUNTIME_MODS_ILCE7M3: tuple[BuiltinModSpec, ...] = (
     ),
 )
 
+BUILTIN_RUNTIME_MODS_ILCE7RM4: tuple[BuiltinModSpec, ...] = (
+    BuiltinModSpec(
+        id="mods_tab_look",
+        title="Mods Tab Artwork",
+        filename="ModsTabLook.mod",
+        summary="Replaces the recycled tab 7 icon with a dedicated teal MODS icon.",
+        details=(
+            "SMOD v2 + RLC1 auto-ON artwork mod for ILCE-7RM4 FW 1.20 "
+            "(libObj.so + 0x7f2d86, 2 relocs, Unicorn-verified)."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Unicorn-verified",
+        default_enabled=True,
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/ModsTabLook.mod",
+            "mods/ilce_7rm4/ModsTabLook.mod",
+        ),
+        unavailable_reason=(
+            "ModsTabLook.mod for ILCE-7RM4 (FW 1.20) is not built yet "
+            "(build via mods/mods_tab_look/build_mtl_v2_wsl.sh <out> --target ilce_7rm4)."
+        ),
+    ),
+    BuiltinModSpec(
+        id="menu_touch_full",
+        title="Menu Touch Full (MTF2)",
+        filename="MenuTouchFull.mod",
+        summary="Full touch navigation across Sony's menu tabs, page dots, popups, and swipe paging.",
+        details=(
+            "SMOD v2 + RLC1 port for ILCE-7RM4 FW 1.20 (build 39110_04.2020071501): "
+            "all 26 firmware sites (37 relocs) verified across libObj.so, viewUnified2.so, and CautionConfig.so."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Unicorn-verified",
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/MenuTouchFull.mod",
+            "mods/ilce_7rm4/MenuTouchFull.mod",
+        ),
+        unavailable_reason=(
+            "MenuTouchFull.mod for ILCE-7RM4 (FW 1.20) is not built yet "
+            "(build via mods/menu_touch_full/build_mtf_v2_wsl.sh <out> --target ilce_7rm4)."
+        ),
+    ),
+    BuiltinModSpec(
+        id="rear_lcd_60fps",
+        title="Rear LCD 60fps",
+        filename="RearLcd60fps.mod",
+        summary="Selects the 60fps rear LCD refresh backup setting (Backup_read hook).",
+        details=(
+            "SMOD v2 + RLC1 Backup_read hook port for ILCE-7RM4 FW 1.20 "
+            "(libbackup.so + 0x1204, 4 relocs, Unicorn-verified)."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Unicorn-verified",
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/RearLcd60fps.mod",
+            "mods/ilce_7rm4/RearLcd60fps.mod",
+        ),
+        unavailable_reason=(
+            "RearLcd60fps.mod for ILCE-7RM4 (FW 1.20) is not built yet "
+            "(build via mods/rear_lcd_60fps/build_v2_wsl.sh <out> --target ilce_7rm4)."
+        ),
+    ),
+    BuiltinModSpec(
+        id="silent_shutter_unlock",
+        title="Silent Shutter Unlock",
+        filename="SilentShutterUnlock.mod",
+        summary="Unlocks restricted shooting features while Silent Shooting is active on ILCE-7RM4 FW 1.20.",
+        details=(
+            "RAM-only SMOD v2 port for ILCE-7RM4 FW 1.20 (ExcMgr bypass and strobe gate; "
+            "no DefInh table, Unicorn-verified at reference and slid bases)."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Unicorn-verified",
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/SilentShutterUnlock.mod",
+            "mods/ilce_7rm4/SilentShutterUnlock.mod",
+        ),
+        requires_ack=True,
+        warning=(
+            "ILCE-7RM4 FW 1.20 Unicorn-verified (not yet tested on physical hardware). "
+            "Do not load together with SilentFlashUnlock."
+        ),
+        unavailable_reason=(
+            "SilentShutterUnlock.mod for ILCE-7RM4 (FW 1.20) is not built yet "
+            "(build via mods/silent_shutter_unlock/build_v2_wsl.sh <out> --target ilce_7rm4)."
+        ),
+    ),
+    BuiltinModSpec(
+        id="film_post",
+        title="Film Post (Grain & Halation)",
+        filename="FilmPost.mod",
+        summary="Real-time 35mm/16mm halation and film grain on recorded JPEGs.",
+        details=(
+            "SMOD v2 + RLC1 port for ILCE-7RM4 FW 1.20 "
+            "(libmpr.so + 0x8c89a2 / + 0x8c8924, Unicorn-verified)."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Unicorn-verified",
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/FilmPost.mod",
+            "mods/ilce_7rm4/FilmPost.mod",
+        ),
+        flagship=True,
+        author="taylptrsn",
+        unavailable_reason=(
+            "FilmPost.mod for ILCE-7RM4 (FW 1.20) is not built yet "
+            "(build via mods/film_sims/film_post_mod/build_wsl.sh <out> --target ilce_7rm4)."
+        ),
+    ),
+    BuiltinModSpec(
+        id="slog3_ext",
+        title="S-Log3 Extended Range (15-stop)",
+        filename="SLog3Ext.mod",
+        summary="Extends S-Log3 Movie tone curve headroom in LIRO RAM.",
+        details=(
+            "RAM-only SMOD v2 build for ILCE-7RM4 FW 1.20 "
+            "(ORIL 0x6458D180, REC31_VA 0x63E986FC, Unicorn-verified)."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Unicorn-verified",
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/SLog3Ext.mod",
+            "mods/ilce_7rm4/SLog3Ext.mod",
+        ),
+        unavailable_reason=(
+            "SLog3Ext.mod for ILCE-7RM4 (FW 1.20) is not built yet "
+            "(build via mods/slog3_ext/build_wsl.sh <out> -DTARGET_ILCE7RM4_120=1)."
+        ),
+    ),
+    BuiltinModSpec(
+        id="bitrate_boost",
+        title="Bitrate Boost (XAVC S 4K/HD)",
+        filename="BitrateBoost.mod",
+        summary="Raises XAVC S 4K (up to 240 Mbps) and HD recording bitrates.",
+        details=(
+            "RAM-only SMOD v2 + SMNU build for ILCE-7RM4 FW 1.20 "
+            "(all 48 configs Unicorn-verified against retail 1.20 av-cam.bin)."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Unicorn-verified",
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/BitrateBoost.mod",
+            "mods/ilce_7rm4/BitrateBoost.mod",
+        ),
+        unavailable_reason=(
+            "BitrateBoost.mod for ILCE-7RM4 (FW 1.20) is not built yet "
+            "(build via mods/bitrate_boost/build_wsl.sh <out> -DTARGET_ILCE7RM4_120=1)."
+        ),
+    ),
+    BuiltinModSpec(
+        id="arrivederci",
+        title="Arrivederci (ARRI Classic)",
+        filename="Arrivederci.mod",
+        summary="Applies ARRI Classic S-Log3 EC tone curve in LIRO RAM.",
+        details=(
+            "RAM-only SMOD v2 mod for ILCE-7RM4 FW 1.20: patches S-Log3 EC gamma "
+            "(GAMMA_PA 0x03E986FC, curve only) in LIRO RAM without touching Backup.bin."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Gamma only",
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/Arrivederci.mod",
+            "mods/ilce_7rm4/Arrivederci.mod",
+        ),
+        unavailable_reason=(
+            "Arrivederci.mod for ILCE-7RM4 (FW 1.20) is not built yet "
+            "(build via mods/arri_isp/arrivederci/build_v3_wsl.sh <out> --from-v5-mod --target ilce_7rm4)."
+        ),
+    ),
+    BuiltinModSpec(
+        id="movie_nr",
+        title="Movie NR Off (+ 2nd NR Block)",
+        filename="MovieNR.mod",
+        summary="Disables Movie Noise Reduction (CAMNRMOV) and optionally the 2nd NR block via /dev/mem.",
+        details=(
+            "Hookless SMOD v2 + SMNU submenu mod for ILCE-7RM4 FW 1.20 "
+            "(Unicorn-verified across NTSC/PAL and block 1/2 configs). Turn OFF in MENU -> Mods before power-off."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Unicorn-verified",
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/MovieNR.mod",
+            "mods/ilce_7rm4/MovieNR.mod",
+        ),
+        requires_ack=True,
+        warning="Turn MovieNR OFF in MENU -> Mods before power-off (modifies live CamShadow/work memory).",
+        default_enabled=False,
+        unavailable_reason=(
+            "MovieNR.mod for ILCE-7RM4 (FW 1.20) is not built yet "
+            "(build via mods/movie_nr/build_wsl.sh <out> -DTARGET_ILCE7RM4_120=1)."
+        ),
+    ),
+    BuiltinModSpec(
+        id="cine422",
+        title="Cine422 (4K 4:2:2 / Bitrate / GOP / DCV / NR)",
+        filename="Cine422.mod",
+        summary="Cinema video mod for ILCE-7RM4 FW 1.20: 4K 4:2:2, 4K bitrate up to 240 Mbps, GOP, DCV Soft 50%, and Movie NR Off.",
+        details=(
+            "SMOD v2 + SMNU submenu mod for ILCE-7RM4 FW 1.20 (all 96 configs Unicorn-verified; "
+            "4K only, handles page-straddling CH_HD[0] at 0x03E82FFC)."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Unicorn-verified",
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/Cine422.mod",
+            "mods/ilce_7rm4/Cine422.mod",
+        ),
+        requires_ack=True,
+        warning=(
+            "ILCE-7RM4 FW 1.20 Unicorn-verified (not yet tested on physical hardware). "
+            "Turn Cine422 OFF in MENU -> Mods before power-off."
+        ),
+        default_enabled=False,
+        unavailable_reason=(
+            "Cine422.mod for ILCE-7RM4 (FW 1.20) is not built yet "
+            "(build via mods/cine422/build_wsl.sh <out> --target ilce_7rm4)."
+        ),
+    ),
+    BuiltinModSpec(
+        id="dcv_soft",
+        title="DCV Soft 50% Debayer",
+        filename="DcvSoft.mod",
+        summary="Halves movie deconvolution sharpening kernels via tmpfs bind-mounts.",
+        details=(
+            "SMOD v2 plain ON/OFF mod (all three ILCE-7RM4 FW 1.20 /usr/sabin/dcv_psf_table_movie*.bin "
+            "tables are byte-identical to ILCE-6400 8.2.5.7 and verified by FNV-1a on camera)."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Byte-identical movie DCV tables",
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/DcvSoft.mod",
+            "mods/ilce_7rm4/DcvSoft.mod",
+            "bundled_mods/ilce_6400_8257/DcvSoft.mod",
+            "mods/ilce_6400_8257/DcvSoft.mod",
+            "bundled_mods/DcvSoft.mod",
+            "mods/dcv_soft/DcvSoft.mod",
+        ),
+    ),
+    BuiltinModSpec(
+        id="still_detail",
+        title="Still Detail (Low-Halo Still Debayer)",
+        filename="StillDetail.mod",
+        summary="Replaces ringing still-photo deconvolution sharpening with natural low-halo zero-DC DoG kernels via tmpfs bind-mount.",
+        details=(
+            "Zero-firmware SMOD v2 plain ON/OFF mod for ILCE-7RM4 FW 1.20 "
+            "(verifies retail /usr/sabin/dcv_psf_table_still.bin 57,848 B FNV-1a 0xd5955fb2 on camera, Unicorn-verified)."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Unicorn-verified",
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/StillDetail.mod",
+            "mods/ilce_7rm4/StillDetail.mod",
+            "bundled_mods/StillDetail.mod",
+            "mods/arri_isp/still_detail/StillDetail.mod",
+        ),
+        unavailable_reason=(
+            "StillDetail.mod is not built yet "
+            "(build via mods/arri_isp/still_detail/build_wsl.sh <out>)."
+        ),
+    ),
+    BuiltinModSpec(
+        id="factory_color_reset",
+        title="Factory Color Reset (CamShadow Recovery)",
+        filename="FactoryColorReset.mod",
+        summary="Restores factory stock ILCE-7RM4 FW 1.20 CamShadow color and AWB tables in RAM.",
+        details=(
+            "Freestanding SMOD v2 ON/OFF recovery mod for ILCE-7RM4 FW 1.20 "
+            "(ORIL 0x6458D180 + CamShadow sentinels verified; restores LutMode, A0/A1/B2, YCbCr, "
+            "3D LUT, and AWB/CT tables if a CamShadow color mod was left ON across power-off)."
+        ),
+        status="experimental",
+        target_note="ILCE-7RM4 (FW 1.20) - Unicorn-verified recovery",
+        candidate_paths=(
+            "bundled_mods/ilce_7rm4/FactoryColorReset.mod",
+            "mods/ilce_7rm4/FactoryColorReset.mod",
+            "mods/factory_color_reset/FactoryColorReset.mod",
+        ),
+        unavailable_reason=(
+            "FactoryColorReset.mod for ILCE-7RM4 (FW 1.20) is not built yet "
+            "(build via mods/factory_color_reset/build_wsl.sh <out>)."
+        ),
+    ),
+    BuiltinModSpec(
+        id="wifisync",
+        title="WiFiSync (Auto 5 GHz Photo Transfer)",
+        filename="WiFiSync.mod",
+        summary=_WIFISYNC_SUMMARY,
+        details=_WIFISYNC_DETAILS,
+        status="usable",
+        target_note="ILCE-7RM4 (FW 1.20) - Profile verified",
+        candidate_paths=_WIFISYNC_PATHS,
+        artifact_globs=_WIFISYNC_BUILD_GLOBS,
+        requires_ack=True,
+        warning=_WIFISYNC_WARNING,
+        default_enabled=False,
+    ),
+)
+
 BUILTIN_RUNTIME_MODS_ZVE10: tuple[BuiltinModSpec, ...] = (
     BuiltinModSpec(
         id="cine422",
@@ -1561,6 +1859,7 @@ BUILTIN_MOD_FILENAMES: frozenset[str] = frozenset(
         *BUILTIN_RUNTIME_MODS_ILCE7C,
         *BUILTIN_RUNTIME_MODS_ILCE7C_203,
         *BUILTIN_RUNTIME_MODS_ILCE7M3,
+        *BUILTIN_RUNTIME_MODS_ILCE7RM4,
         *BUILTIN_RUNTIME_MODS_ZVE10,
     )
 )
@@ -1614,6 +1913,8 @@ def _specs_for_target(target_id: str) -> tuple[BuiltinModSpec, ...]:
         return BUILTIN_RUNTIME_MODS_ILCE7C_203
     if target_id == "ilce_7m3":
         return BUILTIN_RUNTIME_MODS_ILCE7M3
+    if target_id == "ilce_7rm4":
+        return BUILTIN_RUNTIME_MODS_ILCE7RM4
     if target_id == "zv_e10":
         return BUILTIN_RUNTIME_MODS_ZVE10
     return BUILTIN_RUNTIME_MODS
@@ -1894,6 +2195,7 @@ def build_catalog(
         "ilce_7c": "ILCE-7C",
         "ilce_7c_203": "ILCE-7C",
         "ilce_7m3": "ILCE-7M3",
+        "ilce_7rm4": "ILCE-7RM4",
         "zv_e10": "ZV-E10",
     }.get(target_id, "ILCE-6400")
     firmware_version = {
@@ -1902,6 +2204,7 @@ def build_catalog(
         "ilce_7c": "2.00",
         "ilce_7c_203": "2.03",
         "ilce_7m3": "4.04",
+        "ilce_7rm4": "1.20",
         "zv_e10": "2.03",
     }.get(target_id, "2.00")
     return {
@@ -1920,7 +2223,7 @@ def _normalize_catalog_target(target_id: str | None) -> str:
     """Normalize target aliases (including sub-build/CLI names) to a catalog target_id."""
     if not target_id:
         return "ilce_6400"
-    norm = str(target_id).strip().lower()
+    norm = str(target_id).strip().lower().replace("-", "_")
     return {
         "a6400": "ilce_6400",
         "ilce_6400_8257": "ilce_6400",
@@ -1931,6 +2234,9 @@ def _normalize_catalog_target(target_id: str | None) -> str:
         "a7m3": "ilce_7m3",
         "a7m3_404": "ilce_7m3",
         "a7iii": "ilce_7m3",
+        "a7rm4": "ilce_7rm4",
+        "a7r4": "ilce_7rm4",
+        "ilce_7rm4_120": "ilce_7rm4",
     }.get(norm, norm)
 
 

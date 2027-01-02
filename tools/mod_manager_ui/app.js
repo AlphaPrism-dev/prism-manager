@@ -255,6 +255,8 @@
       subEl.textContent = "Mass Storage Ready · 1-Click will bootstrap debugger";
     } else if (cam.state === "msc_sd_boot") {
       subEl.textContent = "Mass Storage Ready · SD-Boot (MLV2.TAR)";
+    } else if (cam.state === "msc_jiritsu_ram") {
+      subEl.textContent = "Mass Storage Ready - Jiritsu RAM (volatile)";
     } else if (cam.state === "msc_blocked") {
       subEl.textContent = `Blocked (${cam.bootstrap_mode})`;
     } else {
@@ -309,6 +311,8 @@
       ? "Build Mod Loader v2 with --target a7c_203 or select your local ILCE-7C (FW 2.03) build folder."
       : targetId === "ilce_7m3"
       ? "Build Mod Loader v2 with --target ilce_7m3 or select your local ILCE-7M3 (FW 4.04) build folder."
+      : targetId === "ilce_7rm4"
+      ? "Build Mod Loader v2 with --target ilce_7rm4 or select your local ILCE-7RM4 (FW 1.20) build folder."
       : targetId === "zv_e10"
       ? "Build Mod Loader v2 with --target zve10 or select your local ZV-E10 (FW 2.02 / 2.03) build folder."
       : missingToolHint("Download the official mlv2-layout-build-5 release or select a local build folder.");
@@ -1573,7 +1577,7 @@
 
   function describeCamera(cam, switched) {
     const st = cam?.state || "offline";
-    if (st === "msc_verified" || st === "msc_sd_boot" || st === "debugger_ready") {
+    if (st === "msc_verified" || st === "msc_sd_boot" || st === "msc_jiritsu_ram" || st === "debugger_ready") {
       const who = cam.practice ? "the practice camera" : (cam.model_name || "your Sony camera");
       return { ready: true, text: `\u2714 Found ${who}${cam.firmware_version && !cam.practice ? ` (firmware ${cam.firmware_version})` : ""}. Go to step 2.` };
     }

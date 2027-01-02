@@ -152,8 +152,6 @@ def _resolve_jiritsu_libjit(root: Path, mlv2_dir: Path, target_id: str) -> Path 
         candidates.append(root / "artifacts" / "tests" / "mlv2-a7c203-ram-usb" / "libJit.so")
     elif target_id == "ilce_7rm4":
         candidates.append(root / "artifacts" / "tests" / "mlv2-ilce7rm4-ram-usb" / "libJit.so")
-    elif target_id == "ilce_7rm4a":
-        candidates.append(root / "artifacts" / "tests" / "mlv2-ilce7rm4a-ram-usb" / "libJit.so")
     for cand in candidates:
         if cand.is_file():
             return cand
@@ -294,7 +292,6 @@ _SUBBUILD_BY_VERSION_TXT: dict[str, tuple[str, str, str]] = {
     "38111_03.2019052701": ("8.2.5.7", "ILCE-6400 FW 2.00 · 8.2.5.7 (Retail)", "ilce_6400_8257"),
     "38111_06.2021081003": ("8.2.6.0", "ILCE-6400 FW 2.00 · 8.2.6.0", "ilce_6400"),
     "39110_04.2020071501": ("1.20", "ILCE-7RM4 FW 1.20", "ilce_7rm4"),
-    "39103_07.2026013101": ("1.13", "ILCE-7RM4A FW 1.13", "ilce_7rm4a"),
 }
 
 _SUBBUILD_BY_ORIL: dict[int, tuple[str, str, str]] = {
@@ -937,7 +934,6 @@ class CameraService:
                 "ilce_7c_203": "ILCE-7C",
                 "ilce_7m3": "ILCE-7M3",
                 "ilce_7rm4": "ILCE-7RM4",
-                "ilce_7rm4a": "ILCE-7RM4A",
                 "zv_e10": "ZV-E10",
             }.get(target_id, "ILCE-6400")
             model_name = msc_model or default_model
